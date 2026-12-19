@@ -1,0 +1,3326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloning reaction calculator</title>
+<meta name="claude:search" content="A bench calculator for Golden Gate assembly and PCR reactions. You plan several reactions side by side, each with its own protocol and number of tubes, and get a pop-up pipetting table you can copy as a table or save as .txt or .csv. Golden Gate works in fmol from a plasmid part library that carries lengths in base pairs, with the YTK/MoClo list and editable NEB BsaI and BsmBI protocols. PCR works from template and primer concentrations, with Phusion High-Fidelity, NZYTaq II and NZYLong preloaded from their manuals.">
+<!-- installable app: the manifest and the offline cache are optional extras.
+     Opened as a lone file, neither is there and the page works exactly the same. -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b6f5e">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: fixed top bar with three workspaces (Reaction, Parts, Protocols). The reaction
+   workspace holds a row of assembly tabs over a data grid and a sticky summary rail.
+   Palette: cool lab paper + deep bench teal. */
+:root{
+  --bg:#f4f6f4;
+  --surface:#ffffff;
+  --surface-2:#eceeeb;
+  --ink:#17201c;
+  --ink-soft:#5c6a62;
+  --line:#d8ded9;
+  --accent:#0b6f5e;
+  --accent-ink:#ffffff;
+  --accent-wash:#e3f0ec;
+  --warn:#9a5a05;
+  --warn-wash:#fbf1de;
+  --bad:#a52318;
+  --bad-wash:#fae9e7;
+  --ok:#1d6f3b;
+  --shadow:0 1px 2px rgba(23,32,28,.06),0 8px 24px rgba(23,32,28,.08);
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --disp:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#11160f; --surface:#191f1a; --surface-2:#222a24; --ink:#e7ede8; --ink-soft:#9aa9a0;
+    --line:#2c352e; --accent:#3fbfa3; --accent-ink:#06211c; --accent-wash:#16302a;
+    --warn:#e0a650; --warn-wash:#302713; --bad:#f08478; --bad-wash:#331916; --ok:#62c184;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#11160f; --surface:#191f1a; --surface-2:#222a24; --ink:#e7ede8; --ink-soft:#9aa9a0;
+  --line:#2c352e; --accent:#3fbfa3; --accent-ink:#06211c; --accent-wash:#16302a;
+  --warn:#e0a650; --warn-wash:#302713; --bad:#f08478; --bad-wash:#331916; --ok:#62c184;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3{font-family:var(--disp);margin:0;text-wrap:balance;letter-spacing:.005em}
+h1{font-size:1.18rem;font-weight:600}
+h2{font-size:1.4rem;font-weight:600}
+h3{font-size:1.02rem;font-weight:600}
+a{color:var(--accent)}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ---- chrome ---- */
+header.top{position:sticky;top:0;z-index:40;background:var(--surface);border-bottom:1px solid var(--line)}
+.top-in{max-width:1180px;margin:0 auto;padding:10px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.mark{width:26px;height:26px;flex:none}
+nav.tabs{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+nav.tabs a{
+  display:block;padding:6px 13px;border-radius:999px;text-decoration:none;color:var(--ink-soft);
+  font-weight:500;font-size:.9rem;border:1px solid transparent;
+}
+nav.tabs a:hover{background:var(--surface-2);color:var(--ink)}
+nav.tabs a[aria-current="page"]{background:var(--accent-wash);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 28%,transparent)}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 72px}
+.view{display:none}
+.view.on{display:block}
+
+/* ---- generic ---- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.card + .card{margin-top:16px}
+/* the sheets sit in a wrapper, so the sibling rule above cannot reach them */
+#ggEditor > .card:first-child, #pcrEditor > .card:first-child{margin-top:16px}
+/* and the same gap under a heading card that is followed by a grid or a list */
+.card + .div-grid, .card + #protoList{margin-top:16px}
+/* a number typed in a table lines up with its right-aligned heading */
+td.n .tbl-in{text-align:right}
+/* protocol notes: one line per idea, read at the bench */
+.notes-block{margin:10px 0 0;max-width:72ch}
+.notes-list{margin:0 0 10px;padding:0;list-style:none}
+.notes-list:last-child{margin-bottom:0}
+.notes-list li{position:relative;padding:0 0 0 16px;margin:0 0 7px;
+  font-size:13px;line-height:1.65;color:var(--ink-soft)}
+.notes-list li:last-child{margin-bottom:0}
+.notes-list li::before{content:"";position:absolute;left:3px;top:.62em;
+  width:4px;height:4px;border-radius:50%;background:var(--accent);opacity:.55}
+.notes-list a{color:var(--accent);text-decoration:underline;
+  text-underline-offset:2px;word-break:break-word}
+.card-h{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.card-h .sub{color:var(--ink-soft);font-size:.86rem;margin:0}
+.head-ctl{margin-left:auto;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+label.f.inline{flex-direction:row;align-items:center;gap:8px}
+.card-b{padding:16px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:.78rem;color:var(--ink-soft);font-weight:500}
+input,select,textarea{
+  font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);
+  border-radius:8px;padding:7px 9px;min-width:0;
+}
+input[type=number]{font-family:var(--mono);font-variant-numeric:tabular-nums}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+button{
+  font:inherit;font-weight:500;cursor:pointer;border-radius:8px;padding:7px 14px;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink);
+}
+button:hover{background:var(--surface-2)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button.primary:hover{filter:brightness(1.08)}
+button.ghost{border-color:transparent;background:transparent;color:var(--ink-soft);padding:5px 8px}
+button.ghost:hover{background:var(--surface-2);color:var(--ink)}
+button.danger{color:var(--bad)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface-2);font-size:.82rem;color:var(--ink-soft)}
+.chip b{font-family:var(--mono);color:var(--ink);font-weight:600}
+.note{color:var(--ink-soft);font-size:.84rem}
+.flag{border-radius:9px;padding:9px 12px;font-size:.87rem;display:flex;gap:9px;align-items:flex-start}
+.flag.bad{background:var(--bad-wash);color:var(--bad)}
+.flag.warn{background:var(--warn-wash);color:var(--warn)}
+.flag.ok{background:var(--accent-wash);color:var(--accent)}
+.flag + .flag{margin-top:8px}
+
+/* ---- tables ---- */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+/* no text-transform here: uppercasing µL turns the micro sign into a capital Mu */
+thead th{
+  font-family:var(--disp);font-weight:600;font-size:.86rem;letter-spacing:.02em;
+  color:var(--ink-soft);white-space:nowrap;background:var(--surface);position:sticky;top:0;
+}
+tbody tr:last-child td{border-bottom:none}
+td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.ghost-row td{color:var(--ink-soft)}
+.tbl-in{width:100%;padding:5px 7px}
+.w-fmol{width:84px}.w-conc{width:96px}.w-bp{width:92px}
+.fmol-cell{display:flex;align-items:center;gap:2px;justify-content:flex-end}
+.fmol-cell input[data-manual="true"]{border-color:var(--warn);background:var(--warn-wash)}
+.undo-fmol{padding:2px 5px;font-size:.95rem;line-height:1;color:var(--warn)}
+#partsTable{min-width:900px}
+#view-parts table{min-width:740px}
+
+/* ---- assemblies ---- */
+[hidden]{display:none!important}
+.asm-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.asm-pill{
+  display:inline-flex;align-items:stretch;border:1px solid var(--line);border-radius:999px;
+  background:var(--surface);overflow:hidden;box-shadow:var(--shadow);
+}
+.asm-pill[data-on="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.asm-pill button{border:none;background:transparent;color:inherit;border-radius:0;box-shadow:none}
+.asm-pill button:hover{background:rgba(127,127,127,.18)}
+.asm-main{padding:7px 6px 7px 14px;display:inline-flex;gap:8px;align-items:baseline}
+.asm-main small{font-family:var(--mono);opacity:.75;font-size:.76rem}
+.asm-x{padding:7px 12px 7px 8px;font-size:1rem;line-height:1;opacity:.75}
+.asm-x:hover{opacity:1}
+.asm-add{padding:7px 14px;border-radius:999px;border:1px dashed var(--line);color:var(--ink-soft);background:var(--surface)}
+.start-card{text-align:center;padding:40px 20px}
+.start-card h2{margin-bottom:6px}
+.start-card p{color:var(--ink-soft);margin:0 auto 18px;max-width:46ch}
+
+/* ---- part picker ---- */
+.pick-btn{
+  width:100%;text-align:left;padding:6px 9px;font-weight:400;
+  display:flex;justify-content:space-between;gap:8px;align-items:center;
+}
+.pick-btn[data-empty="true"]{color:var(--ink-soft)}
+.pick-btn .caret{opacity:.5;font-size:.75rem}
+.pick-group{font-family:var(--disp);font-weight:600;font-size:.76rem;letter-spacing:.04em;
+  color:var(--ink-soft);padding:12px 4px 4px}
+.pick-item{
+  width:100%;text-align:left;border:none;background:transparent;border-radius:8px;
+  padding:8px 10px;display:grid;gap:1px;
+}
+.pick-item:hover,.pick-item:focus-visible{background:var(--accent-wash)}
+.pick-item b{font-weight:600;font-size:.94rem}
+.pick-item span{font-size:.8rem;color:var(--ink-soft);font-family:var(--mono)}
+.pick-item[data-nolen="true"] span{color:var(--warn)}
+
+/* ---- reaction grid ---- */
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+@media (max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.rail{position:sticky;top:74px}
+.rail .card-b{display:flex;flex-direction:column;gap:12px}
+.bignum{font-family:var(--mono);font-size:1.7rem;font-weight:600;letter-spacing:-.02em}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:.88rem}
+.kv span{color:var(--ink-soft)}
+.kv b{font-family:var(--mono);font-weight:500}
+.role{font-size:.85rem;padding:5px 6px;min-width:104px}
+
+/* ---- dialog ---- */
+dialog{
+  border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);
+  padding:0;max-width:640px;width:calc(100vw - 32px);box-shadow:var(--shadow);
+}
+dialog::backdrop{background:rgba(10,18,14,.5)}
+.dlg-h{padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+.dlg-b{padding:4px 18px 16px;max-height:62vh;overflow:auto}
+.dlg-f{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.dlg-f .left{margin-right:auto}
+.mix-total td{border-top:2px solid var(--ink);font-weight:600}
+.mix-sec + .mix-sec{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.badge{font-size:.74rem;letter-spacing:.04em;color:var(--ink-soft);font-family:var(--disp);font-weight:600}
+.proto-card{display:grid;gap:10px}
+.proto-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.div-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.div-card{text-align:left;padding:22px 20px;border:1px solid var(--line);border-radius:var(--r);
+  background:var(--surface);display:grid;gap:6px;cursor:pointer;transition:border-color .12s,transform .12s}
+.div-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.div-card h3{font-size:1.12rem;margin:0}
+.div-card .count{font-family:var(--disp);font-size:.82rem;color:var(--accent);font-weight:600}
+.comp-list{display:grid;gap:6px}
+.comp-ro{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:baseline;
+  padding:5px 0;border-bottom:1px solid var(--line)}
+.comp-ro:last-child{border-bottom:none}
+.comp-ro b{font-weight:600}
+#impPreview table{font-size:.84rem}
+#impPreview td,#impPreview th{padding:5px 8px}
+.comp-row{display:grid;grid-template-columns:minmax(0,1fr) 128px 92px auto;gap:6px;align-items:center}
+@media (max-width:620px){.comp-row{grid-template-columns:minmax(0,1fr) 1fr}}
+.srow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.lib-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.empty{padding:26px 16px;text-align:center;color:var(--ink-soft)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.2" stroke="var(--accent)" stroke-width="1.6"/>
+        <path d="M7.2 9.6h4.1l1.5 2.4-1.5 2.4H7.2" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M16.8 9.6h-2.2l-1.4 2.4 1.4 2.4h2.2" stroke="var(--ink-soft)" stroke-width="1.6" stroke-linejoin="round"/>
+      </svg>
+      <h1>Cloning calculator</h1>
+    </div>
+    <nav class="tabs" aria-label="Workspaces">
+      <a href="#reaction" data-view="reaction">Reaction</a>
+      <a href="#protocols" data-view="protocols">Protocols</a>
+      <a href="#parts" data-view="parts">Parts library</a>
+      <a href="#data" data-view="data">Backup</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- ============ REACTION ============ -->
+  <section class="view" id="view-reaction" aria-labelledby="h-reaction">
+    <div class="asm-bar" id="asmBar" role="group" aria-label="Assemblies"></div>
+
+    <div class="card start-card" id="rxEmpty" hidden>
+      <h2 id="h-reaction-empty">Nothing on the bench</h2>
+      <p>Open a reaction to plan it. Close it when the work is done and you are
+         back to this page.</p>
+      <button type="button" class="primary" id="startAsm">+ New reaction</button>
+    </div>
+
+    <div class="grid2" id="rxGrid">
+      <div>
+        <div class="card">
+          <div class="card-h">
+            <h2 id="h-reaction">Set up this reaction</h2>
+            <div class="head-ctl">
+              <label class="f inline">
+                <span>Reactions</span>
+                <input type="number" id="nRx" class="num" min="1" step="1" value="1" style="width:72px">
+              </label>
+              <button class="ghost" id="dupAsm" type="button">Duplicate</button>
+            </div>
+          </div>
+          <div class="card-b">
+            <div class="row">
+              <label class="f" style="flex:1 1 260px">
+                <span>Name</span>
+                <input id="asmName" maxlength="60">
+              </label>
+              <label class="f" style="flex:1 1 260px">
+                <span>Protocol</span>
+                <output id="protoName"
+                        style="min-height:35px;display:flex;align-items:center;font-weight:600">—</output>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- ---------- PCR ---------- -->
+        <div id="pcrEditor" hidden>
+          <div class="card">
+            <div class="card-h">
+              <h3>Template</h3>
+              <p class="sub" id="tplHint"></p>
+            </div>
+            <div class="card-b">
+              <div class="row">
+                <label class="f" style="flex:2 1 240px"><span>What you amplify from</span>
+                  <span class="srow">
+                    <input id="tplName" style="flex:1" placeholder="pYTK090, colony 3, genomic DNA…">
+                    <button type="button" class="ghost" id="tplPick">From library</button>
+                  </span>
+                </label>
+                <label class="f" style="flex:1 1 210px"><span>How it goes in</span>
+                  <select id="tplMode">
+                    <option value="mass">A measured mass of DNA</option>
+                    <option value="volume">A set volume, whatever its concentration</option>
+                    <option value="colony">A colony, straight into the tube</option>
+                  </select></label>
+                <label class="f tpl-mass" style="flex:1 1 130px"><span>Stock (ng/µL)</span>
+                  <input type="number" id="tplConc" class="num" min="0" step="0.1" placeholder="—"></label>
+                <label class="f tpl-mass" style="flex:1 1 150px"><span>Template per tube (ng)</span>
+                  <input type="number" id="tplNg" class="num" min="0" step="0.1"></label>
+                <label class="f tpl-vol" style="flex:1 1 150px" hidden><span>Volume per tube (µL)</span>
+                  <input type="number" id="tplUlIn" class="num" min="0" step="0.1"></label>
+                <label class="f tpl-mass" style="flex:1 1 110px"><span>Volume (µL)</span>
+                  <output id="tplUl" class="num"
+                          style="min-height:35px;display:flex;align-items:center;font-weight:600">—</output></label>
+              </div>
+              <div class="row" style="margin-top:12px;align-items:flex-start">
+                <label class="f" style="flex:1 1 220px">
+                  <span>Fragment you are amplifying (bp)</span>
+                  <input type="number" id="ampBp" class="num" min="0" step="1" placeholder="e.g. 1500">
+                </label>
+                <label class="f" style="flex:2 1 280px">
+                  <span>Cycling</span>
+                  <span class="note" id="extHint"
+                        style="margin:0;min-height:35px;display:flex;flex-direction:column;
+                               justify-content:center;white-space:pre-line;line-height:1.55"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-h">
+              <h3>Primers</h3>
+              <p class="sub" id="primerHint"></p>
+            </div>
+            <div class="scroll">
+              <table id="primerTable">
+                <thead>
+                  <tr>
+                    <th style="min-width:200px">Primer</th>
+                    <th class="n">Stock (µM)</th>
+                    <th class="n">Final (µM)</th>
+                    <th class="n">Volume (µL)</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="primerRows"></tbody>
+              </table>
+            </div>
+            <div class="card-b" style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line)">
+              <button type="button" id="addPrimer">Add primer</button>
+              <button type="button" class="ghost" id="resetPrimers">Back to the protocol defaults</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-b">
+              <p class="note" style="margin:0">
+                Primer volume is <span class="num">reaction volume × final µM ÷ stock µM</span>. Template
+                volume is the mass you want divided by its stock concentration. Buffer, dNTPs and polymerase
+                come from the protocol, and water fills the tube to its total volume.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- ---------- Golden Gate ---------- -->
+        <div id="ggEditor">
+        <div class="card">
+          <div class="card-h">
+            <h3 id="gridTitle">Parts in this assembly</h3>
+            <p class="sub" id="ratioHint"></p>
+          </div>
+          <div class="scroll">
+            <table id="partsTable">
+              <thead>
+                <tr>
+                  <th style="min-width:240px" id="thPart">Part</th>
+                  <th>Role</th>
+                  <th class="n">Length (bp)</th>
+                  <th class="n" id="thAmount">Amount (fmol)</th>
+                  <th class="n">Stock (ng/µL)</th>
+                  <th class="n" id="thDerived">DNA (ng)</th>
+                  <th class="n">Volume (µL)</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="rxRows"></tbody>
+            </table>
+          </div>
+          <div class="card-b" style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line)">
+            <button type="button" id="addRow">Add part</button>
+            <button type="button" class="ghost" id="resetFmol" hidden>Reset amounts to the protocol</button>
+            <button type="button" class="ghost" id="clearRows">Clear all</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-b">
+            <p class="note" style="margin:0" id="ifFormula" hidden>
+              Length alone sets the amounts: each fragment's share of the total is
+              <span class="num">bp × ratio weight</span>, the backbone counting once and every insert counting
+              the ratio, which puts the masses on the molar ratio you asked for. Its volume is then that mass
+              divided by its own stock concentration. Water fills the reaction to its total volume.
+            </p>
+            <p class="note" style="margin:0" id="ggFormula">
+              DNA mass is <span class="num">615.96 × bp × fmol × 10⁻⁶</span> ng, using 615.96 g/mol as the average
+              molecular weight of a base pair (deprotonated phosphates, unmodified bases, water of polymerisation
+              excluded). Volume is that mass divided by the stock concentration. Water fills the reaction to its
+              total volume.
+            </p>
+          </div>
+        </div>
+        </div><!-- /ggEditor -->
+      </div>
+
+      <aside class="rail">
+        <div class="card">
+          <div class="card-h"><h3 id="railTitle">Live summary</h3></div>
+          <div class="card-b">
+            <div>
+              <div class="badge" id="sumDnaLabel">Total DNA</div>
+              <div class="bignum" id="sumDna">0.00 µL</div>
+            </div>
+            <div class="kv"><span>Reagents</span><b id="sumReagent">0.00 µL</b></div>
+            <div class="kv"><span>Water</span><b id="sumWater">0.00 µL</b></div>
+            <div class="kv"><span>Reaction volume</span><b id="sumVol">0.00 µL</b></div>
+            <div class="kv"><span>Tubes</span><b id="sumTubes">1</b></div>
+            <div id="railFlags"></div>
+            <button class="primary" id="calcBtn" type="button">Calculate reaction mix</button>
+            <button id="calcAllBtn" type="button">Calculate all assemblies</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ PARTS LIBRARY ============ -->
+  <section class="view" id="view-parts" aria-labelledby="h-parts">
+    <div class="card">
+      <div class="card-h">
+        <h2 id="h-parts">Parts library</h2>
+      </div>
+      <div class="card-b">
+        <div class="lib-controls">
+          <label class="f" style="flex:1 1 240px"><span>Search</span>
+            <input type="search" id="libSearch" placeholder="pYTK047, Venus, homology arm…"></label>
+          <label class="f"><span>Collection</span><select id="libSet"></select></label>
+          <label class="f"><span>Show</span>
+            <select id="libMissing">
+              <option value="all">All parts</option>
+              <option value="missing">Missing length only</option>
+              <option value="known">With length only</option>
+            </select></label>
+          <button type="button" class="primary" id="newPartBtn">Add part</button>
+          <button type="button" id="importPartsBtn">Import from a file</button>
+        </div>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr>
+            <th>Plasmid</th><th>Name</th><th>Part type</th><th>Collection</th>
+            <th class="n">Length (bp)</th><th class="n">Default stock (ng/µL)</th><th></th>
+          </tr></thead>
+          <tbody id="libRows"></tbody>
+        </table>
+      </div>
+      <div class="card-b" style="border-top:1px solid var(--line)">
+        <p class="note" id="libCount" style="margin:0"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PROTOCOLS ============ -->
+  <section class="view" id="view-protocols" aria-labelledby="h-proto">
+    <div id="protoHome">
+      <div class="card">
+        <div class="card-h">
+          <h2 id="h-proto">Protocols</h2>
+          <p class="sub">Pick the kind of reaction you are setting up.</p>
+        </div>
+      </div>
+      <div class="div-grid" id="protoDivisions"></div>
+    </div>
+
+    <div id="protoOpen" hidden>
+      <div class="card">
+        <div class="card-h">
+          <button type="button" class="ghost" id="divBack">← All protocols</button>
+          <h2 id="divTitle">Golden Gate Assembly</h2>
+          <div style="margin-left:auto">
+            <button type="button" class="primary" id="newProtoBtn">New protocol</button>
+          </div>
+        </div>
+      </div>
+      <div id="protoList"></div>
+    </div>
+  </section>
+
+  <!-- ============ BACKUP ============ -->
+  <section class="view" id="view-data" aria-labelledby="h-data">
+    <div class="card">
+      <div class="card-h">
+        <h2 id="h-data">Backup and sharing</h2>
+        <p class="sub">Parts, protocols and reactions are saved in this browser only. Copy the text below to move them.
+          Restoring the built-in protocols adds back any that are missing and changes nothing else.</p>
+      </div>
+      <div class="card-b" style="display:grid;gap:12px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="primary" id="exportBtn">Copy everything</button>
+          <button type="button" id="saveJsonBtn">Save as .json file</button>
+          <button type="button" id="importBtn">Load from pasted text</button>
+          <button type="button" id="restoreProtoBtn">Restore the built-in protocols</button>
+          <button type="button" class="danger" id="resetBtn">Reset to defaults</button>
+        </div>
+        <label class="f"><span>Library JSON</span>
+          <textarea id="jsonBox" rows="12" spellcheck="false" style="font-family:var(--mono);font-size:.82rem"></textarea></label>
+        <p class="note" id="dataMsg" style="margin:0"></p>
+        <p class="note" style="margin:0;border-top:1px solid var(--line);padding-top:12px">
+          This whole app is the single file you are reading. Save the page (Ctrl+S) or pass the file on,
+          and it opens in any browser with no account and no internet, each copy keeping its own library.
+          Reading <span class="num">.xlsx</span> imports is the one thing that needs a connection; CSV always works.
+        </p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============ MIX DIALOG ============ -->
+<dialog id="mixDlg" aria-labelledby="mixTitle">
+  <div class="dlg-h">
+    <h2 id="mixTitle">Reaction mix</h2>
+    <p class="note" id="mixSub" style="margin:4px 0 0"></p>
+  </div>
+  <div class="dlg-b" id="mixBody"></div>
+  <div class="dlg-f">
+    <button type="button" class="ghost" id="copyMix">Copy table</button>
+    <button type="button" id="csvMix" hidden>Save as .csv file</button>
+    <button type="button" id="saveMix" hidden>Save as .txt file</button>
+    <button type="button" class="primary" id="closeMix">Done</button>
+  </div>
+</dialog>
+
+<!-- ============ IMPORT PARTS ============ -->
+<dialog id="impDlg" aria-labelledby="impTitle">
+  <div class="dlg-h">
+    <h2 id="impTitle">Import parts from a file</h2>
+    <p class="note" style="margin:6px 0 0">Excel (.xlsx), CSV or tab-separated, with these columns
+      in this order. A header row is optional.</p>
+    <p class="note num" style="margin:6px 0 0;font-size:.78rem">
+      Plasmid · Name · Part type · Collection · Length (bp) · Default stock (ng/µL)</p>
+  </div>
+  <div class="dlg-b" style="padding-top:14px">
+    <input type="file" id="impFile" accept=".xlsx,.xls,.csv,.tsv,.txt" style="width:100%">
+    <div id="impMsg" style="margin-top:12px"></div>
+    <div id="impPreview"></div>
+    <label class="f inline" id="impUpdateWrap" style="margin-top:12px" hidden>
+      <input type="checkbox" id="impUpdate">
+      <span>Overwrite parts already in the library when the file has them</span>
+    </label>
+  </div>
+  <div class="dlg-f">
+    <button type="button" class="ghost left" id="impTemplate">Get a blank template</button>
+    <button type="button" class="ghost" id="impCancel">Cancel</button>
+    <button type="button" class="primary" id="impGo" disabled>Import</button>
+  </div>
+</dialog>
+
+<!-- ============ PART PICKER ============ -->
+<dialog id="pickDlg" aria-labelledby="pickTitle">
+  <div class="dlg-h">
+    <h2 id="pickTitle">Choose a part</h2>
+    <input type="search" id="pickSearch" style="width:100%;margin-top:10px"
+           placeholder="Type to search: pYTK047, Venus, homology arm…" autocomplete="off">
+  </div>
+  <div class="dlg-b" id="pickList"></div>
+  <div class="dlg-f">
+    <button type="button" class="ghost left" id="pickClear">Empty this row</button>
+    <button type="button" class="primary" id="pickCancel">Cancel</button>
+  </div>
+</dialog>
+
+<!-- ============ PART EDITOR ============ -->
+<dialog id="partDlg" aria-labelledby="partDlgTitle">
+  <form method="dialog" id="partForm">
+    <div class="dlg-h"><h2 id="partDlgTitle">Add part</h2></div>
+    <div class="dlg-b" style="display:grid;gap:10px;padding-top:14px">
+      <div class="proto-grid">
+        <label class="f"><span>Plasmid / ID</span><input id="pfId" placeholder="pYTK097"></label>
+        <label class="f"><span>Collection</span><input id="pfSet" placeholder="Lab stock"></label>
+      </div>
+      <label class="f"><span>Name</span><input id="pfName" required placeholder="pGAL7 promoter"></label>
+      <div class="proto-grid">
+        <label class="f"><span>Part type</span><input id="pfType" placeholder="2"></label>
+        <label class="f"><span>Length (bp)</span><input type="number" id="pfBp" min="0" step="1"></label>
+        <label class="f"><span>Default stock (ng/µL)</span><input type="number" id="pfConc" min="0" step="0.1"></label>
+      </div>
+      <p class="note" id="pfUsed" style="margin:0"></p>
+    </div>
+    <div class="dlg-f">
+      <button type="button" class="danger left" id="pfDelete" hidden>Delete part</button>
+      <button type="button" class="ghost" id="partCancel">Cancel</button>
+      <button type="submit" class="primary">Save part</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ NEW PROTOCOL ============ -->
+<dialog id="protoDlg" aria-labelledby="protoDlgTitle">
+  <form method="dialog" id="protoForm">
+    <div class="dlg-h"><h2 id="protoDlgTitle">New protocol</h2></div>
+    <div class="dlg-b" style="display:grid;gap:10px;padding-top:14px">
+      <label class="f"><span>What kind of reaction is it?</span>
+        <select id="ptKind">
+          <option value="gg">Golden Gate assembly</option>
+          <option value="pcr">PCR</option>
+          <option value="if">In-Fusion</option>
+        </select></label>
+      <label class="f"><span>Protocol name</span>
+        <input id="ptName" required placeholder="NEB Golden Gate, 20 µL (BsaI-HFv2)"></label>
+      <div class="proto-grid">
+        <label class="f"><span>Enzyme</span>
+          <input id="ptEnzyme" list="enzymeList" autocomplete="off" placeholder="BsaI-HFv2"></label>
+        <label class="f"><span>Reaction volume (µL)</span>
+          <input type="number" id="ptVol" min="0" step="0.5" value="10" required></label>
+      </div>
+      <p class="note" id="ptPreset" style="margin:0"></p>
+      <div class="proto-grid" id="ptGgFields">
+        <label class="f" id="ptBackWrap"><span>Backbone (fmol)</span>
+          <input type="number" id="ptBack" min="0" step="1" value="20"></label>
+        <label class="f" id="ptTotalWrap" hidden><span>Total amount of DNA (ng)</span>
+          <input type="number" id="ptTotalNg" min="0" step="1" value="200"></label>
+        <label class="f"><span>Insert : backbone ratio</span>
+          <input type="number" id="ptRatio" min="0" step="0.5" value="2"></label>
+      </div>
+      <div class="proto-grid" id="ptPcrFields" hidden>
+        <label class="f"><span>Primer final (µM, each)</span>
+          <input type="number" id="ptPrimerFinal" min="0" step="0.05" value="0.5"></label>
+        <label class="f"><span>Primer stock (µM)</span>
+          <input type="number" id="ptPrimerStock" min="0" step="1" value="10"></label>
+        <label class="f"><span>Template, normally</span>
+          <select id="ptTemplateMode">
+            <option value="mass">A measured mass of DNA</option>
+            <option value="volume">A set volume</option>
+            <option value="colony">A colony</option>
+          </select></label>
+        <label class="f" id="ptTplNgWrap"><span>Template per tube (ng)</span>
+          <input type="number" id="ptTemplateNg" min="0" step="0.1" value="5"></label>
+        <label class="f" id="ptTplUlWrap" hidden><span>Template per tube (µL)</span>
+          <input type="number" id="ptTemplateUL" min="0" step="0.1" value="1"></label>
+        <label class="f"><span>Extension, least (s/kb)</span>
+          <input type="number" id="ptExtMin" min="0" step="1" value="15"></label>
+        <label class="f"><span>Extension, most (s/kb)</span>
+          <input type="number" id="ptExtMax" min="0" step="1" value="30"></label>
+        <label class="f"><span>Extension at (°C)</span>
+          <input type="number" id="ptExtTemp" min="0" step="1" value="72"></label>
+        <label class="f"><span>Final extension</span>
+          <select id="ptFinalMode">
+            <option value="fixed">A set time</option>
+            <option value="perKb">Per kb, like the extension</option>
+          </select></label>
+        <label class="f" id="ptFinalFixedWrap"><span>Final extension, least–most (min)</span>
+          <span style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <input type="number" id="ptFinalMin" min="0" step="0.5" value="5">
+          <input type="number" id="ptFinalMax" min="0" step="0.5" value="10"></span></label>
+        <label class="f" id="ptFinalKbWrap" hidden><span>Final extension (s/kb)</span>
+          <input type="number" id="ptFinalPerKb" min="0" step="1" value="90"></label>
+      </div>
+      <p class="note" id="ptFmolHint" style="margin:0"></p>
+      <div>
+        <div class="badge" style="margin-bottom:6px">Reagents — water and DNA fill the rest</div>
+        <div id="ptComps"></div>
+      </div>
+      <label class="f"><span>Notes (cycling, temperatures, anything else)</span>
+        <textarea id="ptNotes" rows="5"></textarea></label>
+      <p class="note" id="ptErr" style="margin:0;color:var(--bad)"></p>
+    </div>
+    <div class="dlg-f">
+      <button type="button" class="ghost" id="protoCancel">Cancel</button>
+      <button type="submit" class="primary">Create protocol</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- the three polymerases the lab keeps, plus room to type any other -->
+<datalist id="enzymeList">
+  <option value="Phusion High-Fidelity"></option>
+  <option value="NZYTaq II"></option>
+  <option value="NZYLong"></option>
+  <option value="Other"></option>
+</datalist>
+
+<!-- ============ NEW REACTION ============ -->
+<dialog id="newRxDlg" aria-labelledby="nrTitle">
+  <form method="dialog" id="newRxForm">
+    <div class="dlg-h">
+      <h2 id="nrTitle">New reaction</h2>
+      <p class="note" style="margin:6px 0 0">The protocol decides what you fill in. You can change it later.</p>
+    </div>
+    <div class="dlg-b" style="display:grid;gap:10px;padding-top:14px">
+      <label class="f"><span>Name</span><input id="nrName" maxlength="60" required></label>
+      <label class="f"><span>Protocol</span><select id="nrProto"></select></label>
+      <p class="note" id="nrHint" style="margin:0"></p>
+    </div>
+    <div class="dlg-f">
+      <button type="button" class="ghost" id="nrCancel">Cancel</button>
+      <button type="submit" class="primary">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ SAVE PROTOCOL EDITS ============ -->
+<dialog id="saveProtoDlg" aria-labelledby="spTitle">
+  <form method="dialog" id="saveProtoForm">
+    <div class="dlg-h">
+      <h2 id="spTitle">Save your changes</h2>
+      <p class="note" id="spSub" style="margin:6px 0 0"></p>
+    </div>
+    <div class="dlg-b" style="display:grid;gap:12px;padding-top:14px">
+      <label class="f inline">
+        <input type="radio" name="spMode" id="spUpdate" value="update" checked>
+        <span id="spUpdateLabel">Save into this protocol</span>
+      </label>
+      <label class="f inline">
+        <input type="radio" name="spMode" id="spNew" value="new">
+        <span>Leave it as it was and save these settings as a new protocol</span>
+      </label>
+      <label class="f" id="spNameWrap" hidden><span>Name for the new protocol</span>
+        <input id="spName"></label>
+      <p class="note" id="spErr" style="margin:0;color:var(--bad)"></p>
+    </div>
+    <div class="dlg-f">
+      <button type="button" class="ghost" id="spDiscard">Discard changes</button>
+      <button type="button" class="ghost" id="spCancel">Keep editing</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ DELETE PROTOCOL ============ -->
+<dialog id="delProtoDlg" aria-labelledby="dpTitle">
+  <div class="dlg-h"><h2 id="dpTitle">Delete this protocol?</h2></div>
+  <div class="dlg-b" style="padding-top:14px"><p id="dpText" style="margin:0"></p></div>
+  <div class="dlg-f">
+    <button type="button" class="primary" id="dpCancel">Keep it</button>
+    <button type="button" class="danger" id="dpGo">Delete protocol</button>
+  </div>
+</dialog>
+
+<!-- reads .xlsx in the browser for the parts import; the page works without it (CSV only) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+"use strict";
+/* ============================== constants ============================== */
+const MW_BP = 615.96;              // g/mol per base pair, as in the lab workbook
+const STORE_KEY = "ggcalc.v1";
+
+/* YTK / MoClo: [plasmid number, name, part type, bp or null] */
+const YTK = [
+["001","Entry Vector","entry vector",2676],["002","ConLS","1",1856],["003","ConL1","1",1856],
+["004","ConL2","1",1856],["005","ConL3","1",1856],["006","ConL4","1",1856],["007","ConL5","1",1856],
+["008","ConLS'","1",1835],["009","pTDH3","2",null],["010","pCCW12","2",null],["011","pPGK1","2",null],
+["012","pHHF2","2",null],["013","pTEF1","2",2371],["014","pTEF2","2",null],["015","pHHF1","2",null],
+["016","pHTB2","2",null],["017","pRPL18B","2",null],["018","pALD6","2",null],["019","pPAB1","2",null],
+["020","pRET2","2",null],["021","pRNR1","2",null],["022","pSAC6","2",null],["023","pRNR2","2",null],
+["024","pPOP6","2",null],["025","pRAD27","2",null],["026","pPSP2","2",null],["027","pREV1","2",null],
+["028","pMFA1","2",null],["029","pMFα2","2",null],["030","pGAL1","2",null],["031","pCUP1","2",null],
+["032","mTurquoise2","3",null],["033","Venus","3",2379],["034","mRuby2","3",2376],
+["035","I-SceI (ORF)","3",null],["036","Cas9","3",null],["037","mTurquoise2","3a",null],
+["038","Venus","3a",null],["039","mRuby2","3a",null],["040","3XFLAG-6XHis","3a",null],
+["041","Ubi-M","3a",null],["042","Ubi-Y","3a",null],["043","Ubi-R","3a",null],
+["044","mTurquoise2","3b",null],["045","Venus","3b",null],["046","mRuby2","3b",null],
+["047","GFP dropout","234r",2684],["048","Spacer","234",null],["049","I-SceI recognition site","234",null],
+["050","sgRNA Dropout","234",3108],["051","tENO1","4",null],["052","tSSA1","4",null],
+["053","tADH1","4",1900],["054","tPGK1","4",1900],["055","tENO2","4",null],["056","tTDH1","4",null],
+["057","mTurquoise2","4a",null],["058","Venus","4a",null],["059","mRuby2","4a",null],
+["060","3XFLAG-6XHis","4a",null],["061","tENO1","4b",null],["062","tSSA1","4b",null],
+["063","tADH1","4b",null],["064","tPGK1","4b",null],["065","tENO2","4b",null],["066","tTDH1","4b",null],
+["067","ConR1","5",1835],["068","ConR2","5",null],["069","ConR3","5",null],["070","ConR4","5",null],
+["071","ConR5","5",null],["072","ConRE","5",null],["073","ConRE'","5",null],
+["074","URA3","6",null],["075","LEU2","6",null],["076","HIS3","6",null],["077","KanamycinR","6",null],
+["078","NourseothricinR","6",null],["079","HygromycinR","6",null],["080","ZeocinR","6",null],
+["081","CEN6/ARS4","7",null],["082","2micron","7",null],["083","AmpR-ColE1","8",null],
+["084","KanR-ColE1","8",2694],["085","SpecR-ColE1","8",null],["086","URA3 3' Homology","7",2186],
+["087","LEU2 3' Homology","7",null],["088","HO 3' Homology","7",null],["089","AmpR-ColE1","8a",null],
+["090","KanR-ColE1","8a",2694],["091","SpecR-ColE1","8a",null],["092","URA3 5' Homology","8b",2186],
+["093","LEU2 5' Homology","8b",null],["094","HO 5' Homology","8b",null],
+["095","AmpR-ColE1","678",null],["096","Pre-Assembled URA3 Integration Vector","cassette",null]
+];
+
+/* Vector set Ag: [name, part type, bp or null] */
+const AG = [
+["Va_Empty","level 2 gfp dropout",6791],["Ia_Empty","level 2 gfp dropout",6759],
+["IVa_Empty","level 2 gfp dropout",6402],["KanMX_loxP","level 1 / part 6",3241],
+["Homol arm UP/Left Ia","level 1 / part 7",null],["Homol arm DOWN/Right Ia","level 1 / part 8b",null],
+["Homol arm UP/Left IIIa","level 1 / part 7",2466],["Homol arm DOWN/Right IIIa","level 1 / part 8b",2467],
+["Homol arm UP/Left IVa","level 1 / part 7",2494],["Homol arm DOWN/Right IVa","level 1 / part 8b",2481],
+["Homol arm UP/Left IVb","level 1 / part 7",2580],["Homol arm DOWN/Right IVb","level 1 / part 8b",2594],
+["Homol arm UP/Left Va","level 1 / part 7",null],["Homol arm DOWN/Right Va","level 1 / part 8b",null]
+];
+
+function defaultParts(){
+  const out = [];
+  YTK.forEach(([n,name,type,bp]) => out.push({
+    id:"ytk"+n, plasmid:"pYTK"+n, name, type, set:"YTK / MoClo", bp, conc:null }));
+  AG.forEach(([name,type,bp],i) => out.push({
+    id:"ag"+i, plasmid:"", name, type, set:"Vector set Ag", bp, conc:null }));
+  return out;
+}
+
+/* The three polymerases the lab keeps, straight from the manufacturers' sheets.
+   Reagents are shares of the reaction volume, so a protocol made from one of
+   these rescales when its total volume changes. */
+const ENZYME_PRESETS = {
+  "Phusion High-Fidelity": {
+    volume:50, primerFinal:0.5, primerStock:10,
+    templateMode:"mass", templateNg:5, templateUL:1,
+    extSecMinPerKb:15, extSecMaxPerKb:30, extTemp:72,
+    finalExtMode:"fixed", finalExtMinMin:5, finalExtMaxMin:10,
+    components:[
+      {name:"5× Phusion HF Buffer", mode:"fraction", value:0.2},
+      {name:"dNTPs, 10 mM each", mode:"fraction", value:0.02},
+      {name:"Phusion High-Fidelity (2 U/µL)", mode:"fraction", value:0.01}],
+    notes:
+"Buffer: 5× HF as standard; 5× GC Buffer for GC-rich or difficult templates.\n" +
+"dNTPs 200 µM each. No dUTP — the enzyme cannot read it.\n" +
+"Primers 0.5 µM each (0.2–1.0 µM). Template 1 pg–10 ng plasmid, or 50–250 ng genomic, per 50 µL.\n" +
+"Optional 3% DMSO (1.5 µL per 50 µL) for GC-rich amplicons; it lowers the annealing temperature.\n" +
+"Set up on ice and add the polymerase LAST: its 3'→5' exonuclease degrades primers without dNTPs.\n" +
+"Cycling: 98 °C 30 s; then 25–35 × (98 °C 5–10 s / Ta 10–30 s / 72 °C 15–30 s per kb); 72 °C 5–10 min; hold 4 °C.\n" +
+"Extension 15 s/kb for plasmid, 30 s/kb for genomic. Two-step (no separate annealing, 72 °C) when both primer Tm ≥ 69 °C.\n" +
+"Enzyme 0.5–2 U per 50 µL, never above 2 U. Blunt-ended products." },
+
+  "NZYTaq II": {
+    volume:50, primerFinal:0.25, primerStock:10,
+    templateMode:"volume", templateNg:20, templateUL:1,
+    extSecMinPerKb:15, extSecMaxPerKb:30, extTemp:72,
+    finalExtMode:"fixed", finalExtMinMin:5, finalExtMaxMin:10,
+    components:[
+      {name:"Reaction buffer 10×", mode:"fraction", value:0.1},
+      {name:"MgCl₂, 50 mM", mode:"fraction", value:0.05},
+      {name:"dNTPs, 10 mM each", mode:"fraction", value:0.04},
+      {name:"NZYTaq II (5 U/µL)", mode:"fraction", value:0.01}],
+    notes:
+"MgCl₂ 2.5 mM final (1.5–4.0 mM). Against non-specific bands, change it in 0.5 mM steps.\n" +
+"dNTPs 0.4 mM (0.25–0.5 mM). Primers 0.25 µM each (0.1–0.5 µM).\n" +
+"Template 10–500 ng genomic, 1–20 ng for less complex DNA; as little as 5 pg can work. cDNA mix ≤ 10% of the reaction.\n" +
+"Enzyme 0.25–1 µL of 5 U/µL per 50 µL. Add water first, the rest in order, on ice.\n" +
+"Cycling: 95 °C 3 min; then 25–35 × (94 °C 30 s / Ta 30 s / 72 °C 15–30 s per kb); 72 °C 5–10 min.\n" +
+"Ta is usually Tm − 5 °C. Above 3 kb: 20 s denaturation and 30–60 s/kb extension.\n" +
+"Amplifies up to about 6 kb. Products carry an A-overhang, ready for TA cloning. Gels at 0.7–1.2%." },
+
+  "NZYLong": {
+    volume:50, primerFinal:0.35, primerStock:10,
+    templateMode:"volume", templateNg:100, templateUL:1,
+    extSecMinPerKb:60, extSecMaxPerKb:60, extTemp:68,
+    finalExtMode:"perKb", finalExtSecPerKb:90,
+    components:[
+      {name:"Reaction buffer 10×", mode:"fraction", value:0.1},
+      {name:"dNTPs, 10 mM each", mode:"fraction", value:0.03},
+      {name:"NZYLong (5 U/µL)", mode:"fraction", value:0.02}],
+    notes:
+"For long amplicons, 20 kb and beyond. The 10× buffer already supplies 2 mM Mg²⁺ — no separate MgCl₂.\n" +
+"dNTPs 0.3 mM (0.2–0.5 mM); use fresh aliquots. Primers 0.35 µM each (0.25–0.5 µM).\n" +
+"Enzyme 1 µL of 5 U/µL per 50 µL.\n" +
+"Template 50–500 ng genomic, 10–50 ng for less complex DNA, and it must be high-quality, un-degraded DNA.\n" +
+"Add water first and the DNA last, then stop pipetting the mix. Above 15 kb, do not pipette it at all.\n" +
+"Cycling: 94 °C 2 min; then 25–35 × (94 °C 20 s / Ta 30 s / 68 °C 1 min per kb); final 68 °C 1.5 min per kb.\n" +
+"Ta is usually Tm − 5 °C; annealing and extension can be one step when primer Tm ≥ 70 °C. Gels at 0.6–0.8%." }
+};
+
+const presetFor = name => ENZYME_PRESETS[Object.keys(ENZYME_PRESETS).find(k =>
+  k.toLowerCase() === (name||"").trim().toLowerCase()) ] || null;
+
+function pcrProtocol(id, name, enzyme){
+  const k = ENZYME_PRESETS[enzyme];
+  return { id, kind:"pcr", name, enzyme, volume:k.volume,
+           components:k.components.map(c => ({...c})),
+           primerFinal:k.primerFinal, primerStock:k.primerStock,
+           templateMode:k.templateMode, templateNg:k.templateNg, templateUL:k.templateUL,
+           extSecMinPerKb:k.extSecMinPerKb, extSecMaxPerKb:k.extSecMaxPerKb, extTemp:k.extTemp,
+           finalExtMode:k.finalExtMode,
+           finalExtMinMin:k.finalExtMinMin ?? null, finalExtMaxMin:k.finalExtMaxMin ?? null,
+           finalExtSecPerKb:k.finalExtSecPerKb ?? null, notes:k.notes };
+}
+
+function defaultProtocols(){
+  return [
+    { id:"neb10", kind:"gg", name:"NEB Golden Gate, 10 µL (BsaI-HFv2)", enzyme:"BsaI-HFv2",
+      volume:10, backboneFmol:20, ratio:2,
+      components:[
+        {name:"T4 DNA Ligase Buffer 10×", mode:"fraction", value:0.1},
+        {name:"T4 DNA Ligase", mode:"fraction", value:0.05},
+        {name:"BsaI-HFv2", mode:"fraction", value:0.05}],
+      notes:"37 °C / 16 °C cycling, then 60 °C 5 min. Molar ratio 2:1 insert:backbone." },
+    { id:"neb5", kind:"gg", name:"NEB Golden Gate, 5 µL (BsmBI-v2)", enzyme:"BsmBI-v2",
+      volume:5, backboneFmol:10, ratio:2,
+      components:[
+        {name:"T4 DNA Ligase Buffer 10×", mode:"fraction", value:0.1},
+        {name:"T4 DNA Ligase", mode:"fraction", value:0.05},
+        {name:"BsmBI-v2", mode:"fraction", value:0.05}],
+      notes:"Half-volume reaction for routine level-1 assemblies." },
+    pcrProtocol("phu50", "Phusion HF, 50 µL", "Phusion High-Fidelity"),
+    pcrProtocol("taq50", "NZYTaq II, 50 µL", "NZYTaq II"),
+    pcrProtocol("long50", "NZYLong, 50 µL", "NZYLong"),
+    IF_STARTER()
+  ];
+}
+
+/* In-Fusion works from a total mass of DNA, not fmol per fragment, so the
+   protocol carries totalNg where Golden Gate carries backboneFmol. */
+function IF_STARTER(){
+  return { id:"if10", kind:"if", name:"In-Fusion Snap Assembly, 10 µL",
+           enzyme:"In-Fusion Snap Assembly", volume:10, totalNg:200, ratio:2,
+           components:[{name:"5× In-Fusion Snap Assembly Master Mix", mode:"fraction", value:0.2}],
+           notes:"50 °C for 15 min, then on ice.\n" +
+                 "2 µL of 5× master mix in a 10 µL reaction; linearised vector, insert(s) and water make up the rest.\n" +
+                 "200 ng of DNA in all at 2:1 insert:vector matches Takara's In-Fusion molar ratio calculator " +
+                 "(2000 bp vector + 1150 bp insert gives 93 ng and 107 ng). Check against your own In-Fusion manual." };
+}
+
+function blankRow(){ return { partId:"", role:"insert", bp:null, fmol:null, conc:null,
+                              manualFmol:false, ng:null, manualNg:false }; }
+function blankPrimer(name){ return { name: name || "", stock:null, final:null }; }
+
+/* A reaction carries both shapes. Switching its protocol between Golden Gate and
+   PCR then shows the other sheet without throwing anything away. */
+const IF_MAX_INSERTS = 5;        // In-Fusion takes one backbone and up to five inserts
+
+function newAssembly(name, protocolId){
+  const P = S.protocols.find(p => p.id === protocolId);
+  /* an In-Fusion reaction is a backbone and one insert until you add more */
+  const rows = (P && P.kind === "if")
+    ? [{...blankRow(), role:"backbone"}, blankRow()]
+    : [{...blankRow(), role:"backbone"}, blankRow(), blankRow(), blankRow()];
+  return { id:uid("a"), name, protocolId, nRx:1, rows,
+           template:{ partId:"", name:"", mode:"", conc:null, ng:null, uL:null },
+           primers:[blankPrimer("Forward primer"), blankPrimer("Reverse primer")] };
+}
+
+/* older saved reactions predate the PCR fields */
+function ensureShape(a){
+  if (!Array.isArray(a.rows)) a.rows = [{...blankRow(), role:"backbone"}, blankRow()];
+  if (!a.template || typeof a.template !== "object")
+    a.template = {partId:"", name:"", mode:"", conc:null, ng:null, uL:null};
+  if (a.template.uL === undefined) a.template.uL = null;
+  if (a.template.mode === undefined) a.template.mode = "";
+  if (!Array.isArray(a.primers) || !a.primers.length)
+    a.primers = [blankPrimer("Forward primer"), blankPrimer("Reverse primer")];
+  return a;
+}
+const kindOf = asm => (protoOf(asm) || {}).kind === "pcr" ? "pcr" : "gg";   // sheet shape
+const KIND_LABEL = { gg:"Golden Gate Assembly", pcr:"PCR", if:"In-Fusion" };
+
+/* The bench starts empty: no assembly is open until you make one. */
+function defaultState(){
+  return { parts: defaultParts(), protocols: defaultProtocols(),
+           assemblies: [], activeId: null, view:"reaction" };
+}
+
+let S;
+let downloads = null;   // the host's downloads capability, where there is one
+
+/* Saving works two ways, so the page is useful wherever it sits: published, the
+   host asks where to put the file; as a plain copy on a lab PC, the browser's
+   own download does the same job. Nothing here needs the network. */
+async function saveFile(filename, data){
+  if (downloads) return downloads.save({ filename, data });
+  const type = filename.endsWith(".csv")  ? "text/csv;charset=utf-8"
+             : filename.endsWith(".json") ? "application/json;charset=utf-8"
+             : filename.endsWith(".xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+             : "text/plain;charset=utf-8";
+  const blob = data instanceof Blob ? data : new Blob([data], {type});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.style.display = "none";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 20000);
+}
+
+/* ============================== helpers ============================== */
+const $ = s => document.querySelector(s);
+const el = (t, props={}, kids=[]) => {
+  const n = document.createElement(t);
+  for (const [k,v] of Object.entries(props)){
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) n.setAttribute(k, v);
+  }
+  (Array.isArray(kids) ? kids : [kids]).forEach(c => c && n.append(c));
+  return n;
+};
+const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+const f2 = n => (Math.round(n*100)/100).toFixed(2);
+function uid(p){ return p + Math.random().toString(36).slice(2,8); }
+/* full label for the picker and the mix window; the row button uses rowLabel,
+   which leaves the length out because the row has a column for it */
+const partLabel = p => (p.plasmid ? p.plasmid + " · " : "") + p.name +
+  (p.type ? " · type " + p.type : "") + (p.bp ? " · " + p.bp + " bp" : " · no length");
+const rowLabel = p => (p.plasmid ? p.plasmid + " · " : "") + p.name +
+  (p.type ? " · type " + p.type : "");
+const getPart = id => S.parts.find(p => p.id === id) || null;
+const A = () => S.assemblies.find(a => a.id === S.activeId) || S.assemblies[0] || null;
+const protoOf = asm => S.protocols.find(p => p.id === asm.protocolId) || S.protocols[0];
+const safeName = s => (s || "assembly").replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60);
+const today = () => new Date().toISOString().slice(0,10);
+
+/* ============================== storage ============================== */
+function save(){
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      parts:S.parts, protocols:S.protocols, assemblies:S.assemblies, activeId:S.activeId }));
+  } catch (e) { /* private mode or full: the page still works for this visit */ }
+  window.claude?.hot?.snapshot?.(() => S);
+}
+function load(){
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return;
+    adopt(JSON.parse(raw));
+  } catch (e) { /* keep defaults */ }
+}
+/* accepts both the current shape and the first version's single `rx` assembly */
+function adopt(d){
+  if (!d) return;
+  if (Array.isArray(d.parts) && d.parts.length) S.parts = d.parts;
+  if (Array.isArray(d.protocols) && d.protocols.length) S.protocols = d.protocols;
+  if (Array.isArray(d.assemblies) && d.assemblies.length){
+    S.assemblies = d.assemblies.map(a => Object.assign({nRx:1}, a));
+    S.activeId = d.activeId && S.assemblies.some(a => a.id === d.activeId)
+      ? d.activeId : S.assemblies[0].id;
+  } else if (d.rx && Array.isArray(d.rx.rows)){          // version 1 of this page
+    const a = newAssembly("Reaction A", d.rx.protocolId || S.protocols[0].id);
+    a.rows = d.rx.rows; a.nRx = d.rx.nRx || 1;
+    S.assemblies = [a]; S.activeId = a.id;
+  }
+  /* libraries saved before PCR existed: every protocol in them is Golden Gate,
+     and the PCR protocols are added once so they are there to choose */
+  let addedPcr = false;
+  S.protocols.forEach(p => {
+    if (!p.kind) p.kind = "gg";
+    if (p.kind === "pcr") addedPcr = true;
+    /* a single extension time per kb became a span of least and most */
+    if (p.kind === "pcr" && p.extSecPerKb && !p.extSecMinPerKb){
+      p.extSecMinPerKb = p.extSecPerKb;
+      p.extSecMaxPerKb = p.extSecPerKb;
+    }
+    if (p.kind === "pcr" && !num(p.finalExtSecPerKb) && !num(p.finalExtMinMin)){
+      const k = presetFor(p.enzyme);      // fill the final extension from the manual
+      if (k){
+        p.finalExtMode = p.finalExtMode || k.finalExtMode;
+        p.finalExtMinMin = p.finalExtMinMin ?? k.finalExtMinMin ?? null;
+        p.finalExtMaxMin = p.finalExtMaxMin ?? k.finalExtMaxMin ?? null;
+        p.finalExtSecPerKb = p.finalExtSecPerKb ?? k.finalExtSecPerKb ?? null;
+      }
+    }
+    if (p.kind === "pcr" && !p.finalExtMode)
+      p.finalExtMode = num(p.finalExtSecPerKb) ? "perKb" : "fixed";
+  });
+  if (!S.protocols.some(p => p.kind === "if") &&
+      !S.protocols.some(p => p.id === "if10"))
+    S.protocols.push(IF_STARTER());        // libraries saved before In-Fusion existed
+  if (!addedPcr){
+    [["phu50","Phusion HF, 50 µL","Phusion High-Fidelity"],
+     ["taq50","NZYTaq II, 50 µL","NZYTaq II"],
+     ["long50","NZYLong, 50 µL","NZYLong"]].forEach(([id,name,enz]) => {
+      if (!S.protocols.some(p => p.id === id || p.name === name))
+        S.protocols.push(pcrProtocol(id, name, enz));
+    });
+  }
+  S.assemblies.forEach(a => {
+    ensureShape(a);
+    if (!S.protocols.some(p => p.id === a.protocolId)) a.protocolId = S.protocols[0].id;
+  });
+}
+
+/* ============================== calculation ============================== */
+function massNg(bp, fmol){ return MW_BP * bp * fmol * 1e-6; }
+function defaultFmol(role, P){
+  const back = num(P.backboneFmol) || 0;
+  return role === "backbone" ? back : back * (num(P.ratio) || 1);
+}
+
+/* What every row contributes, for both DNA assemblies.
+   Golden Gate fixes fmol per row and the mass follows. In-Fusion fixes the
+   TOTAL mass and splits it by molar ratio: at the same fmol a longer fragment
+   weighs more, so a row's share is its bp times its ratio weight. Mass and
+   molar ratio are the same split, which is why no constant appears here —
+   615.96 is needed only to read the split back out as fmol. */
+/* The smallest volume the lab's P2 will deliver. Anything under it is not a
+   pipetting job but a dilution job, so say so and give the stock to dilute to. */
+const P2_MIN = 0.2;
+
+function tooSmall(m){
+  return m.dna
+    .filter(d => d.uL !== null && d.uL > 0 && d.uL < P2_MIN)
+    .map(d => ["warn", d.name + " comes to " + f2(d.uL) + " µL — under the " + f2(P2_MIN) +
+      " µL your P2 can pipette. Dilute that stock to " + f2(d.ng / P2_MIN) +
+      " ng/µL or less (it is " + f2(d.conc) + " now)."]);
+}
+
+/* In-Fusion fragments come off a PCR, so they have no library part: a row is
+   known by what it is — the backbone, or insert 1 to 5. */
+function ifLabels(asm){
+  let n = 0;
+  return asm.rows.map(r => r.role === "backbone" ? "Backbone" : "Insert " + (++n));
+}
+
+function rowAmounts(asm, P){
+  const ratio = num(P.ratio) || 1;
+  const weight = role => role === "backbone" ? 1 : ratio;
+  const rows = asm.rows.map(row => {
+    const p = getPart(row.partId);
+    return { row, p,
+             bp: num(row.bp) ?? (p ? num(p.bp) : null),
+             conc: num(row.conc) ?? (p ? num(p.conc) : null) };
+  });
+
+  if (P.kind !== "if"){
+    rows.forEach(x => {
+      x.auto = defaultFmol(x.row.role, P);
+      x.fmol = x.row.fmol !== null && x.row.fmol !== "" ? num(x.row.fmol) : x.auto;
+      x.ng = x.bp && x.fmol ? massNg(x.bp, x.fmol) : null;
+      x.uL = x.ng !== null && x.conc ? x.ng / x.conc : null;
+    });
+    return rows;
+  }
+
+  const total = num(P.totalNg) || 0;
+  const typed = () => null;          // length and ratio decide the amounts; nothing is typed
+  const fixed = rows.reduce((a, x) => a + (typed(x) || 0), 0);
+  const open = rows.filter(x => x.bp && typed(x) === null);
+  const denom = open.reduce((a, x) => a + x.bp * weight(x.row.role), 0);
+  const left = Math.max(0, total - fixed);
+  rows.forEach(x => {
+    x.auto = denom && x.bp && typed(x) === null
+      ? left * (x.bp * weight(x.row.role)) / denom : null;
+    const t = typed(x);
+    x.ng = t !== null ? t : x.auto;
+    x.fmol = x.bp && x.ng !== null ? x.ng / (MW_BP * x.bp * 1e-6) : null;
+    x.uL = x.ng !== null && x.conc ? x.ng / x.conc : null;
+  });
+  return rows;
+}
+
+/* ---- extension time ----
+   The amplicon length is the user's own: the piece they are amplifying, which is
+   usually only part of a plasmid, so it is never taken from the parts library. */
+function secsText(s){
+  s = Math.round(s);
+  if (s < 60) return s + " s";
+  const mi = Math.floor(s / 60), se = s % 60;
+  return se ? mi + " min " + se + " s" : mi + " min";
+}
+
+/* a span of time, kept readable: 23–45 s, 5–10 min, 45 s – 1 min 30 s */
+function rangeText(a, b){
+  a = Math.round(a);
+  b = b === null || b === undefined ? a : Math.round(b);
+  if (a === b) return secsText(a);
+  if (a < 60 && b < 60) return a + "–" + b + " s";
+  if (a % 60 === 0 && b % 60 === 0) return (a/60) + "–" + (b/60) + " min";
+  return secsText(a) + " – " + secsText(b);
+}
+
+/* Protocols give extension as a span per kb, and a final extension that is
+   either a flat time or itself per kb (NZYLong). Both are kept as spans. */
+const perKbMin = P => num(P.extSecMinPerKb) ?? num(P.extSecPerKb);
+const perKbMax = P => num(P.extSecMaxPerKb) ?? num(P.extSecPerKb);
+
+function extensionFor(asm, P){
+  const bp = num(asm.ampliconBp);
+  const lo = perKbMin(P), hi = perKbMax(P);
+  if (!bp || (!lo && !hi)) return null;
+  const kb = bp / 1000;
+  const a = lo || hi, b = hi || lo;
+  const out = { bp, kb, loKb:a, hiKb:b, temp: num(P.extTemp), min: kb * a, max: kb * b };
+  const perKbFinal = num(P.finalExtSecPerKb);
+  if ((P.finalExtMode || (perKbFinal ? "perKb" : "fixed")) === "perKb"){
+    if (perKbFinal){ out.finalMin = kb * perKbFinal; out.finalMax = kb * perKbFinal;
+                     out.finalPerKb = perKbFinal; }
+  } else {
+    const fa = num(P.finalExtMinMin), fb = num(P.finalExtMaxMin);
+    if (fa || fb){ out.finalMin = (fa || fb) * 60; out.finalMax = (fb || fa) * 60; }
+  }
+  return out;
+}
+
+/* just the times, one per line: at the bench nobody wants the arithmetic read back */
+function extensionRows(e, withSize){
+  const rows = [];
+  if (withSize) rows.push("Fragment size: " + e.bp + " bp");
+  rows.push("Extension: " + rangeText(e.min, e.max));
+  if (e.finalMin) rows.push("Final extension: " + rangeText(e.finalMin, e.finalMax));
+  return rows;
+}
+
+function extensionLines(m, withSize){
+  if (m.kind !== "pcr") return [];
+  const e = extensionFor(m.asm, m.P);
+  return e ? extensionRows(e, withSize !== false) : [];
+}
+
+const extensionLine = m => extensionLines(m).join(" · ") || null;
+
+/* Three ways a template goes in, because the bench works all three ways:
+   a measured mass (vectors, where the concentration matters), a set volume
+   whatever its concentration, or a colony picked straight into the tube. */
+const tplMode = (t, P) => t.mode || P.templateMode || "mass";
+
+function pcrLines(asm, P, V){
+  const dna = [];
+  const t = asm.template || {};
+  const mode = tplMode(t, P);
+  const tConc = num(t.conc);
+  const tNg = t.ng !== null && t.ng !== "" ? num(t.ng) : num(P.templateNg);
+  const tUL = t.uL !== null && t.uL !== "" ? num(t.uL) : num(P.templateUL);
+  const tName = (t.name || "").trim();
+  if (mode === "colony"){
+    dna.push({ i:0, part:"template", mode, name: tName || "Colony",
+               short: tName || "Colony", mix: (tName || "Colony") + " (colony)",
+               full: (tName || "Colony") + " — picked in, no volume",
+               role:"template", bp:null, fmol:null, conc:null, unit:"", ng:null, uL:0 });
+  } else if (mode === "volume"){
+    dna.push({ i:0, part:"template", mode, name: tName || "Template DNA",
+               short: tName || "Template DNA", mix: tName || "Template DNA",
+               full: (tName || "Template DNA") + (tUL ? " · " + f2(tUL) + " µL" : ""),
+               role:"template", bp:null, fmol:null,
+               conc:tConc, unit: tConc ? "ng/µL" : "", ng: tConc && tUL ? tConc * tUL : null,
+               uL: tUL === null ? null : tUL });
+  } else if (tName || tConc || tNg){
+    const uL = tNg && tConc ? tNg / tConc : null;
+    dna.push({ i:0, part:"template", mode, name: tName || "Template DNA",
+               short: tName || "Template DNA", mix: tName || "Template DNA",
+               full: (tName || "Template DNA") + (tNg ? " · " + f2(tNg) + " ng" : ""),
+               role:"template", bp:null, fmol:null, conc:tConc, unit:"ng/µL", ng:tNg, uL });
+  }
+  (asm.primers || []).forEach((pr, j) => {
+    const stock = pr.stock !== null && pr.stock !== "" ? num(pr.stock) : num(P.primerStock);
+    const fin = pr.final !== null && pr.final !== "" ? num(pr.final) : num(P.primerFinal);
+    const nm = (pr.name || "").trim() || "Primer " + (j+1);
+    if (!stock && !fin && !(pr.name||"").trim()) return;
+    const uL = stock && fin ? V * fin / stock : null;
+    dna.push({ i:j+1, part:"primer", name:nm, short:nm, mix:nm,
+               full: nm + (fin ? " · " + f2(fin) + " µM" : ""),
+               role:"primer", bp:null, fmol:null, conc:stock, unit:"µM",
+               ng:null, final:fin, uL });
+  });
+  return dna;
+}
+
+function computeMix(asm){
+  asm = asm || A();
+  const P = protoOf(asm);
+  const V = num(P.volume) || 0;
+  if (P.kind === "pcr"){
+    ensureShape(asm);
+    const dna = pcrLines(asm, P, V);
+    const comps = (P.components||[]).map(c => ({
+      name: c.name,
+      uL: c.mode === "fraction" ? (num(c.value)||0) * V : (num(c.value)||0)
+    }));
+    const dnaUL = dna.reduce((a,d) => a + (d.uL || 0), 0);
+    const compUL = comps.reduce((a,c) => a + c.uL, 0);
+    const n = Math.max(1, Math.round(num(asm.nRx) || 1));
+    return { kind:"pcr", asm, P, V, dna, comps, dnaUL, compUL,
+             water: V - dnaUL - compUL, n, mult:n };
+  }
+  const dna = [];
+  if (P.kind === "if"){
+    const labels = ifLabels(asm);
+    rowAmounts(asm, P).forEach((x, i) => {
+      const { row: r, bp, conc, fmol, ng, uL } = x;
+      if (!bp) return;                           // nothing to work from yet
+      const name = labels[i], withBp = name + " · " + bp + " bp";
+      dna.push({ i, name, short:name, mix:withBp, full:withBp,
+                 role:r.role, bp, fmol, conc, ng, uL });
+    });
+  } else
+  rowAmounts(asm, P).forEach((x, i) => {
+    const { row: r, p, bp, conc, fmol, ng, uL } = x;
+    if (!p && !bp) return;                       // empty slot
+    dna.push({ i, name: p ? (p.plasmid || p.name) : "Row " + (i+1),
+               short: p ? ((p.plasmid ? p.plasmid + " " : "") + p.name) : "Row " + (i+1),
+               mix: p ? rowLabel(p) : "Row " + (i+1),          // what the mix table shows
+               full: p ? partLabel(p) : "Row " + (i+1), role: r.role, bp, fmol, conc, ng, uL });
+  });
+  const comps = (P.components||[]).map(c => ({
+    name: c.name,
+    uL: c.mode === "fraction" ? (num(c.value)||0) * V : (num(c.value)||0)
+  }));
+  const dnaUL = dna.reduce((a,d) => a + (d.uL || 0), 0);
+  const compUL = comps.reduce((a,c) => a + c.uL, 0);
+  const n = Math.max(1, Math.round(num(asm.nRx) || 1));
+  return { kind: P.kind === "if" ? "if" : "gg", asm, P, V, dna, comps, dnaUL, compUL,
+           water: V - dnaUL - compUL, n, mult: n };
+}
+
+function flagsFor(m){
+  const out = [];
+  if (m.water < -0.005){
+    const need = m.V - m.water;
+    out.push(["bad", "The DNA and reagents come to " + f2(need) +
+      " µL, more than the " + f2(m.V) + " µL reaction. Raise the reaction volume to at least " +
+      f2(Math.ceil(need*2)/2) + " µL, use " +
+      (m.kind === "pcr" ? "less template" : m.kind === "if" ? "less DNA in total" : "fewer fmol") +
+      ", or use more concentrated stocks."]);
+  }
+  if (m.kind === "pcr") return out.concat(pcrFlags(m));
+  tooSmall(m).forEach(f => out.push(f));
+  const noConc = m.dna.filter(d => !d.conc);
+  if (noConc.length) out.push(["warn", "No stock concentration for " +
+    noConc.map(d => d.name).join(", ") + ". Those rows are not counted in the volumes."]);
+  const noBp = m.dna.filter(d => !d.bp);
+  if (noBp.length) out.push(["warn", "No length for " + noBp.map(d => d.name).join(", ") +
+    (m.kind === "if" ? ". Give each fragment its length in bp."
+                     : ". Add the plasmid length in the parts library.")]);
+  const backs = m.dna.filter(d => d.role === "backbone").length;
+  if (m.dna.length && backs === 0) out.push(["warn", "No row is marked as backbone."]);
+  if (backs > 1) out.push(["warn", backs + " rows are marked as backbone."]);
+  if (m.kind === "if"){
+    const ins = m.asm.rows.filter(r => r.role !== "backbone").length;
+    if (ins > IF_MAX_INSERTS) out.push(["warn",
+      ins + " inserts. In-Fusion takes at most " + IF_MAX_INSERTS + " in one reaction."]);
+  }
+  return out;
+}
+
+function pcrFlags(m){
+  const out = [];
+  const t = m.dna.find(d => d.part === "template");
+  const primers = m.dna.filter(d => d.part === "primer");
+  if (!t) out.push(["warn", "No template yet."]);
+  else if (t.mode === "colony") out.push(["ok", "Colony: nothing is pipetted for the template."]);
+  else if (t.mode === "volume"){
+    if (t.uL === null) out.push(["warn", "No volume set for the template."]);
+  }
+  else if (!t.conc) out.push(["warn",
+    "No stock concentration for the template, so its volume cannot be worked out."]);
+  else if (t.uL !== null && t.uL > 0 && t.uL < P2_MIN) out.push(["warn",
+    "The template comes to " + f2(t.uL) + " µL — under the " + f2(P2_MIN) +
+    " µL your P2 can pipette. Dilute that stock to " + f2(num(t.ng) / P2_MIN) + " ng/µL or less (it is " +
+    f2(t.conc) + " now)."]);
+  const blind = primers.filter(p => p.uL === null);
+  if (blind.length) out.push(["warn", "No stock or final concentration for " +
+    blind.map(p => p.name).join(", ") + "."]);
+  if (primers.length < 2) out.push(["warn", "A PCR needs two primers."]);
+  return out;
+}
+
+/* ============================== assemblies bar ============================== */
+let lastClosed = null;    // one step of undo, kept for this visit only
+
+function freeRxName(){
+  const used = S.assemblies.map(a => a.name);
+  let letter = 0;
+  while (used.includes("Reaction " + String.fromCharCode(65 + letter)) && letter < 26) letter++;
+  return "Reaction " + String.fromCharCode(65 + letter);
+}
+
+function addAssembly(protocolId, name){
+  const a = newAssembly(name || freeRxName(),
+                        protocolId || (A() || {}).protocolId || S.protocols[0].id);
+  S.assemblies.push(a);
+  S.activeId = a.id;
+  lastClosed = null;
+  save(); renderReaction();
+  return a;
+}
+
+/* "+ New reaction": name it and pick the protocol, which decides the sheet */
+function openNewRx(){
+  const sel = $("#nrProto");
+  sel.innerHTML = "";
+  DIVISIONS.forEach(([k]) => {          // every kind there is, so none can go missing
+    const list = S.protocols.filter(p => (p.kind || "gg") === k);
+    if (!list.length) return;
+    const g = el("optgroup", {label:KIND_LABEL[k]});
+    list.forEach(p => g.append(el("option", {value:p.id, text:p.name})));
+    sel.append(g);
+  });
+  const last = A();
+  sel.value = last ? last.protocolId : S.protocols[0].id;
+  $("#nrName").value = freeRxName();
+  nrHint();
+  $("#newRxDlg").showModal();
+  $("#nrName").focus();
+  $("#nrName").select();
+}
+
+function nrHint(){
+  const P = S.protocols.find(p => p.id === $("#nrProto").value);
+  if (!P) return;
+  $("#nrHint").textContent = (P.kind === "pcr"
+    ? "A PCR sheet: template, primers and the reagents of " + (P.enzyme || "this protocol") + "."
+    : P.kind === "if"
+    ? "An In-Fusion sheet: backbone and inserts sharing " + f2(num(P.totalNg)||0) + " ng of DNA."
+    : "A Golden Gate sheet: backbone and inserts by fmol.") +
+    " " + f2(num(P.volume)||0) + " µL per reaction.";
+}
+
+function closeAssembly(a){
+  const i = S.assemblies.indexOf(a);
+  if (i < 0) return;
+  lastClosed = { at:i, data:JSON.parse(JSON.stringify(a)) };
+  S.assemblies.splice(i, 1);
+  if (S.activeId === a.id) S.activeId = (S.assemblies[i] || S.assemblies[i-1] || {}).id || null;
+  save(); renderReaction();
+}
+
+function renderAsmBar(){
+  const bar = $("#asmBar");
+  bar.innerHTML = "";
+  S.assemblies.forEach(a => {
+    ensureShape(a);
+    const n = Math.max(1, Math.round(num(a.nRx) || 1));
+    const what = kindOf(a) === "pcr"
+      ? "PCR · " + (a.primers.filter(p => (p.name||"").trim()).length || a.primers.length) + " primers · "
+      : protoKind(a) === "if"
+      ? (() => { const u = a.rows.filter(r => num(r.bp)).length;   // In-Fusion has no library parts
+                 return u + (u === 1 ? " fragment · " : " fragments · "); })()
+      : (() => { const u = a.rows.filter(r => r.partId).length;
+                 return u + (u === 1 ? " part · " : " parts · "); })();
+    const main = el("button", {class:"asm-main", type:"button",
+      onclick: () => { S.activeId = a.id; save(); renderReaction(); }
+    }, [ document.createTextNode(a.name),
+         el("small", {text: what + n + (n === 1 ? " tube" : " tubes")}) ]);
+    const x = el("button", {class:"asm-x", type:"button", text:"✕",
+      title:"Close " + a.name, "aria-label":"Close " + a.name,
+      onclick: () => closeAssembly(a)});
+    bar.append(el("div", {class:"asm-pill", "data-on": a.id === S.activeId ? "true" : "false"},
+      [main, x]));
+  });
+  bar.append(el("button", {class:"asm-add", type:"button", text:"+ New reaction",
+    onclick: openNewRx}));
+  if (lastClosed) bar.append(el("button", {class:"ghost", type:"button",
+    text:"Undo closing " + lastClosed.data.name,
+    onclick: () => {
+      S.assemblies.splice(Math.min(lastClosed.at, S.assemblies.length), 0, lastClosed.data);
+      S.activeId = lastClosed.data.id;
+      lastClosed = null;
+      save(); renderReaction();
+    }}));
+}
+
+/* ============================== reaction view ==============================
+   A reaction keeps the protocol it was started with: swapping it here would
+   quietly change every amount, so the protocol is picked once, in Protocols. */
+function renderProtoPick(){}
+
+const TPL_CHIP = P => (P.templateMode || "mass") === "colony" ? "a colony"
+  : (P.templateMode || "mass") === "volume" ? f2(num(P.templateUL)||0) + " µL"
+  : f2(num(P.templateNg)||0) + " ng";
+
+/* The card says what this reaction is and which protocol it follows; every
+   amount the protocol sets is on the protocol's own page, and in the mix. */
+function renderChips(){
+  const asm = A();
+  if (!asm) return;
+  const P = protoOf(asm);
+  $("#protoName").textContent = P.name || "—";
+  $("#ifFormula").hidden = P.kind !== "if";
+  $("#ggFormula").hidden = P.kind === "if";
+  $("#gridTitle").textContent = P.kind === "if"
+    ? "Fragments in this reaction" : "Parts in this assembly";
+  if (P.kind === "if")
+    $("#ratioHint").textContent = f2(num(P.totalNg)||0) + " ng of DNA in all, split by length at " +
+      (num(P.ratio)||1) + ":1 insert:backbone. Give each fragment its length and stock.";
+  else if (P.kind !== "pcr")
+    $("#ratioHint").textContent = "fmol is filled from the protocol (" +
+      (num(P.backboneFmol)||0) + " fmol backbone, " + f2(defaultFmol("insert",P)) +
+      " fmol per insert). Type over it for a different molar ratio.";
+}
+
+/* ============================== PCR sheet ============================== */
+function renderPcr(){
+  const asm = A();
+  if (!asm) return;
+  ensureShape(asm);
+  const P = protoOf(asm);
+  const V = num(P.volume) || 0;
+  const t = asm.template;
+
+  const mode = tplMode(t, P);
+  $("#tplMode").value = mode;
+  document.querySelectorAll(".tpl-mass").forEach(n => n.hidden = mode !== "mass");
+  document.querySelectorAll(".tpl-vol").forEach(n => n.hidden = mode !== "volume");
+  $("#tplName").value = t.name || "";
+  $("#tplConc").value = t.conc ?? "";
+  $("#tplNg").value = t.ng ?? (num(P.templateNg) ?? "");
+  $("#tplUlIn").value = t.uL ?? (num(P.templateUL) ?? "");
+  $("#tplName").placeholder = mode === "colony"
+    ? "Colony 3, pLM-42 transformants…" : "pYTK090, genomic DNA…";
+  $("#tplHint").textContent =
+    mode === "colony" ? "Nothing is pipetted, so water fills the tube instead."
+    : mode === "volume" ? "The protocol uses " + f2(num(P.templateUL)||0) +
+        " µL per tube whatever the concentration. Type over it for this reaction only."
+    : "The protocol asks for " + f2(num(P.templateNg)||0) +
+        " ng per tube. Type over it for this reaction only.";
+  $("#ampBp").value = asm.ampliconBp ?? "";
+  showExtension();
+  $("#primerHint").textContent = "Blank follows the protocol: " +
+    f2(num(P.primerFinal)||0) + " µM final from a " + f2(num(P.primerStock)||0) + " µM stock.";
+
+  const tb = $("#primerRows");
+  tb.innerHTML = "";
+  asm.primers.forEach((pr, idx) => {
+    const nameIn = el("input", {class:"tbl-in", value:pr.name || "",
+      placeholder: idx === 0 ? "Forward primer" : "Reverse primer",
+      "aria-label":"Primer name, row " + (idx+1)});
+    nameIn.addEventListener("input", () => { pr.name = nameIn.value; livePcr(); });
+
+    const stockIn = el("input", {type:"number", min:"0", step:"0.1", class:"tbl-in num",
+      value: pr.stock ?? "", placeholder: f2(num(P.primerStock)||0),
+      "aria-label":"Stock concentration, primer " + (idx+1)});
+    stockIn.addEventListener("input", () => { pr.stock = num(stockIn.value); livePcr(); });
+
+    const finIn = el("input", {type:"number", min:"0", step:"0.05", class:"tbl-in num",
+      value: pr.final ?? "", placeholder: f2(num(P.primerFinal)||0),
+      "aria-label":"Final concentration, primer " + (idx+1)});
+    finIn.addEventListener("input", () => { pr.final = num(finIn.value); livePcr(); });
+
+    const ulTd = el("td", {class:"n"});
+    const del = el("button", {class:"ghost danger", type:"button", text:"✕",
+      title:"Remove this primer", "aria-label":"Remove primer " + (idx+1),
+      onclick: () => { asm.primers.splice(idx,1); renderPcr(); save(); }});
+    primerCells[idx] = ulTd;
+    tb.append(el("tr", {}, [
+      el("td", {}, nameIn), el("td", {class:"n"}, stockIn),
+      el("td", {class:"n"}, finIn), ulTd, el("td", {}, del)
+    ]));
+  });
+  primerCells.length = asm.primers.length;
+  if (!asm.primers.length) tb.append(el("tr", {}, el("td", {colspan:"5", class:"empty",
+    text:"No primers yet."})));
+  livePcr();
+}
+
+let primerCells = [];
+
+function showExtension(){
+  const asm = A();
+  if (!asm) return;
+  const P = protoOf(asm);
+  const e = extensionFor(asm, P);
+  $("#extHint").textContent = e ? extensionRows(e, false).join("\n")
+    : perKbMin(P)
+      ? "Give the length of the piece you are amplifying and the extension time appears here (" +
+        (perKbMin(P) === perKbMax(P) ? perKbMin(P) : perKbMin(P) + "–" + perKbMax(P)) +
+        " s/kb in this protocol). It is not the plasmid's length."
+      : "This protocol has no extension time per kb. Add one in Protocols to work it out here.";
+}
+
+/* numbers only, so typing never loses the caret */
+function livePcr(){
+  const m = computeMix();
+  const t = m.dna.find(d => d.part === "template");
+  $("#tplUl").textContent = t && t.uL !== null ? f2(t.uL) + " µL" : "—";
+  m.dna.filter(d => d.part === "primer").forEach((d, j) => {
+    const c = primerCells[j];
+    if (c) c.textContent = d.uL === null ? "—" : f2(d.uL);
+  });
+  renderSummary(m);
+  clearTimeout(livePcr._t);
+  livePcr._t = setTimeout(save, 400);
+}
+
+/* ---- searchable part picker ---- */
+let pickRow = null;
+
+function partButton(row, idx){
+  const p = getPart(row.partId);
+  return el("button", {
+    type:"button", class:"pick-btn", "data-empty": p ? "false" : "true",
+    "aria-label": "Part for row " + (idx+1) + (p ? ": " + p.name : ", none chosen"),
+    onclick: () => openPicker(row)
+  }, [ el("span", {text: p ? rowLabel(p) : "Choose a part…"}), el("span", {class:"caret", text:"▾"}) ]);
+}
+
+function openPicker(row){
+  pickRow = row;
+  pickTarget = "row";
+  $("#pickTitle").textContent = "Choose a part";
+  $("#pickClear").textContent = "Empty this row";
+  $("#pickSearch").value = "";
+  renderPickList("");
+  $("#pickDlg").showModal();
+  $("#pickSearch").focus();
+}
+
+function renderPickList(q){
+  const box = $("#pickList");
+  box.innerHTML = "";
+  q = (q || "").toLowerCase().trim();
+  const hits = S.parts.filter(p => !q ||
+    (p.plasmid + " " + p.name + " " + (p.type||"") + " " + (p.set||"")).toLowerCase().includes(q));
+  if (!hits.length){
+    box.append(el("p", {class:"empty", text:"Nothing matches that. Add it in the parts library."}));
+    return;
+  }
+  let group = null;
+  hits.forEach(p => {
+    const s = p.set || "Other";
+    if (s !== group){ group = s; box.append(el("div", {class:"pick-group", text:s})); }
+    box.append(el("button", {
+      type:"button", class:"pick-item", "data-nolen": p.bp ? "false" : "true",
+      onclick: () => choosePart(p)
+    }, [
+      el("b", {text: (p.plasmid ? p.plasmid + " · " : "") + p.name}),
+      el("span", {text: (p.type ? "type " + p.type + " · " : "") +
+                        (p.bp ? p.bp + " bp" : "no length yet") +
+                        (p.conc ? " · " + f2(p.conc) + " ng/µL" : "")})
+    ]));
+  });
+}
+
+/* the picker fills either a Golden Gate row or the PCR template */
+let pickTarget = "row";
+
+function openTemplatePicker(){
+  pickRow = null;
+  pickTarget = "template";
+  $("#pickTitle").textContent = "Choose a template";
+  $("#pickClear").textContent = "Clear the template";
+  $("#pickSearch").value = "";
+  renderPickList("");
+  $("#pickDlg").showModal();
+  $("#pickSearch").focus();
+}
+
+function choosePart(p){
+  if (pickTarget === "template"){
+    const t = A().template;
+    t.partId = p.id;
+    t.name = rowLabel(p);
+    if (p.conc && !t.conc) t.conc = p.conc;
+    pickTarget = "row";
+    $("#pickDlg").close();
+    renderPcr(); renderAsmBar(); save();
+    return;
+  }
+  if (!pickRow) return;
+  pickRow.partId = p.id;
+  pickRow.bp = p.bp;
+  if (p.conc && !pickRow.conc) pickRow.conc = p.conc;
+  pickRow = null;
+  $("#pickDlg").close();
+  renderRows(); renderAsmBar(); save();
+}
+
+let cellRefs = [];   // per row: the ng and µL cells, so typing can update them in place
+
+function renderRows(){
+  const asm = A();
+  if (!asm) return;
+  const P = protoOf(asm);
+  const tb = $("#rxRows");
+  const isIF = P.kind === "if";
+  $("#thAmount").textContent = isIF ? "Amount (ng)" : "Amount (fmol)";
+  $("#thDerived").textContent = isIF ? "Amount (fmol)" : "DNA (ng)";
+  $("#thPart").hidden = isIF;                 // In-Fusion fragments come from a PCR
+  $("#thDerived").hidden = isIF;              // and go straight from bp to ng to µL
+  /* an In-Fusion reaction shows one backbone and one insert until you add another:
+     a sheet carried over from Golden Gate drops its spare empty rows here */
+  if (isIF && asm.rows.length > 2){
+    const keep = asm.rows.filter(r => r.bp || r.conc || r.role === "backbone");
+    if (!keep.some(r => r.role !== "backbone")) keep.push(blankRow());
+    if (keep.length < asm.rows.length) asm.rows = keep;
+  }
+  const labels = isIF ? ifLabels(asm) : null;
+  const inserts = asm.rows.filter(r => r.role !== "backbone").length;
+  $("#addRow").textContent = isIF ? "Add insert" : "Add part";
+  $("#addRow").disabled = isIF && inserts >= IF_MAX_INSERTS;
+  $("#addRow").title = isIF && inserts >= IF_MAX_INSERTS
+    ? "In-Fusion takes at most " + IF_MAX_INSERTS + " inserts" : "";
+  tb.innerHTML = "";
+  cellRefs = [];
+  const amounts = rowAmounts(asm, P);
+  asm.rows.forEach((row, idx) => {
+    const { p, bp, conc, fmol, ng, uL, auto } = amounts[idx];
+    /* the column you type in, and the one worked out from it */
+    const typed = isIF ? ng : fmol;
+    const manual = isIF ? !!row.manualNg : !!row.manualFmol;
+    const derived = isIF ? fmol : ng;
+
+    const roleSel = el("select", {class:"tbl-in role", "aria-label":"Role for row "+(idx+1)});
+    ["backbone","insert"].forEach(r => roleSel.append(el("option", {value:r, text:r})));
+    roleSel.value = row.role;
+    roleSel.addEventListener("change", () => {
+      row.role = roleSel.value;
+      /* In-Fusion assembles into one backbone, so naming a new one frees the old */
+      if (isIF && row.role === "backbone")
+        asm.rows.forEach(r => { if (r !== row && r.role === "backbone") r.role = "insert"; });
+      if (!row.manualFmol) row.fmol = null;
+      if (!row.manualNg) row.ng = null;
+      renderRows(); save();
+    });
+
+    const bpIn = el("input", {type:"number", min:"0", step:"1", class:"tbl-in w-bp num",
+      value: bp ?? "", "aria-label":"Length in base pairs, row "+(idx+1)});
+    bpIn.addEventListener("input", () => { row.bp = num(bpIn.value); liveOnly(); });
+
+    /* An amount counts as a manual override only while it differs from what the
+       protocol says, so the ratio keeps driving every row you have not retyped. */
+    const fmolIn = el("input", {type:"number", min:"0", step: isIF ? "1" : "1",
+      class:"tbl-in w-fmol num",
+      value: typed === null || typed === undefined ? "" : (isIF ? f2(typed) : typed),
+      title: manual ? "Typed in by hand" : "From the protocol",
+      "data-manual": manual ? "true" : "false",
+      "aria-label":"Amount in " + (isIF ? "ng" : "fmol") + ", row "+(idx+1)});
+    fmolIn.addEventListener("input", () => {
+      const v = num(fmolIn.value);
+      const base = isIF ? auto : defaultFmol(row.role, P);
+      const off = v !== null && (base === null || Math.abs(v - base) > 1e-9);
+      if (isIF){ row.ng = v; row.manualNg = off; }
+      else { row.fmol = v; row.manualFmol = off; }
+      fmolIn.dataset.manual = off ? "true" : "false";
+      resetBtn.hidden = !off;
+      if (isIF) renderRows(); else liveOnly();   // one row's mass moves the others
+    });
+    const resetBtn = el("button", {class:"ghost undo-fmol", type:"button", text:"↺",
+      hidden: !manual, title:"Back to the protocol amount",
+      "aria-label":"Reset the amount in row "+(idx+1)+" to the protocol",
+      onclick:() => {
+        if (isIF){ row.ng = null; row.manualNg = false; }
+        else { row.fmol = null; row.manualFmol = false; }
+        renderRows(); save();
+      }});
+
+    const concIn = el("input", {type:"number", min:"0", step:"0.1", class:"tbl-in w-conc num",
+      value: conc ?? "", placeholder:"—", "aria-label":"Stock concentration, row "+(idx+1)});
+    concIn.addEventListener("input", () => { row.conc = num(concIn.value); liveOnly(); });
+
+    const del = el("button", {class:"ghost danger", type:"button", title:"Remove row",
+      "aria-label":"Remove row "+(idx+1), text:"✕",
+      onclick: () => { asm.rows.splice(idx,1); renderRows(); renderAsmBar(); save(); }});
+
+    const ngTd = el("td", {class:"n",
+      text: derived === null || derived === undefined ? "—" : f2(derived)});
+    const ulTd = el("td", {class:"n", text: uL === null ? "—" : f2(uL)});
+    /* In-Fusion works the amount out from length and ratio, so it is read, not typed */
+    const amtTd = el("td", {class:"n", text: ng === null || ng === undefined ? "—" : f2(ng)});
+    cellRefs[idx] = isIF ? {ngTd: amtTd, ulTd, amtTd} : {ngTd, ulTd};
+
+    const cells = [];
+    if (!isIF) cells.push(el("td", {}, partButton(row, idx)));
+    cells.push(el("td", {}, roleSel), el("td", {class:"n"}, bpIn));
+    cells.push(isIF ? amtTd
+                    : el("td", {class:"n"}, el("div", {class:"fmol-cell"}, [fmolIn, resetBtn])));
+    cells.push(el("td", {class:"n"}, concIn));
+    if (!isIF) cells.push(ngTd);
+    cells.push(ulTd, el("td", {}, del));
+    tb.append(el("tr", {class: (isIF ? bp : p) ? "" : "ghost-row",
+      title: isIF ? labels[idx] : ""}, cells));
+  });
+  if (!asm.rows.length) tb.append(el("tr", {}, el("td", {colspan: isIF ? "6" : "8", class:"empty",
+    text: isIF ? "No fragments yet. Add the backbone and its inserts."
+               : "No parts yet. Add the backbone first, then each insert."})));
+  $("#resetFmol").hidden = isIF || !asm.rows.some(r => r.manualFmol);
+  renderSummary(computeMix());
+}
+
+/* fast path while typing: numbers only, no DOM rebuild (keeps focus and caret) */
+function liveOnly(){
+  const m = computeMix();
+  cellRefs.forEach(c => { if (c){ c.ngTd.textContent = "—"; c.ulTd.textContent = "—"; } });
+  m.dna.forEach(d => {
+    const c = cellRefs[d.i];
+    if (!c) return;
+    const shown = d.ng;
+    c.ngTd.textContent = shown === null || shown === undefined ? "—" : f2(shown);
+    c.ulTd.textContent = d.uL === null ? "—" : f2(d.uL);
+  });
+  renderSummary(m);
+  clearTimeout(liveOnly._t);
+  liveOnly._t = setTimeout(save, 400);
+}
+
+function renderSummary(m){
+  $("#railTitle").textContent = m.asm.name;
+  $("#sumDnaLabel").textContent = m.kind === "pcr" ? "Template + primers" : "Total DNA";
+  $("#sumDna").textContent = f2(m.dnaUL) + " µL";
+  $("#sumReagent").textContent = f2(m.compUL) + " µL";
+  $("#sumWater").textContent = f2(m.water) + " µL";
+  $("#sumVol").textContent = f2(m.V) + " µL";
+  $("#sumTubes").textContent = m.n;
+  $("#sumWater").style.color = m.water < -0.005 ? "var(--bad)" : "";
+  const box = $("#railFlags");
+  box.innerHTML = "";
+  const fl = flagsFor(m);
+  if (!fl.length && m.dna.length) fl.push(["ok","Ready to pipette."]);
+  fl.slice(0,3).forEach(([k,t]) => box.append(el("div", {class:"flag "+k, text:t})));
+  $("#calcAllBtn").hidden = S.assemblies.length < 2;
+  $("#calcAllBtn").textContent = "Calculate all " + S.assemblies.length + " reactions";
+}
+
+function renderReaction(){
+  const asm = A();
+  $("#rxGrid").hidden = !asm;
+  $("#rxEmpty").hidden = !!asm;
+  renderAsmBar();
+  if (!asm) return;
+  ensureShape(asm);
+  const pcr = kindOf(asm) === "pcr";
+  $("#asmName").value = asm.name;
+  $("#nRx").value = asm.nRx ?? 1;
+  $("#h-reaction").textContent = pcr ? "Set up this PCR" : "Set up this assembly";
+  $("#ggEditor").hidden = pcr;
+  $("#pcrEditor").hidden = !pcr;
+  renderProtoPick(); renderChips();
+  if (pcr) renderPcr(); else renderRows();
+}
+
+/* ============================== mix dialog ============================== */
+let mixShown = [];      // the assemblies the dialog is currently showing
+
+function openMix(list){
+  mixShown = list;
+  const multi = list.length > 1;
+  $("#mixTitle").textContent = multi ? "Reaction mixes" : list[0].name;
+  const body = $("#mixBody");
+  body.innerHTML = "";
+
+  const subs = [];
+  list.forEach(asm => {
+    const m = computeMix(asm);
+    subs.push(asm.name + " · " + f2(m.V) + " µL × " + m.n);
+    /* the mix column is a plain multiple of one reaction: no overage is added */
+    const sec = el("div", {class:"mix-sec"});
+    if (multi) sec.append(el("h3", {text:asm.name, style:"margin-bottom:2px"}));
+    sec.append(el("p", {class:"note", style:"margin:2px 0 10px",
+      text: m.P.name + " · " + f2(m.V) + " µL per reaction" +
+            (m.n > 1 ? " · " + m.n + " reactions" : "")}));
+    flagsFor(m).forEach(([k,t]) => sec.append(el("div", {class:"flag "+k, text:t,
+      style:"margin-bottom:8px"})));
+
+    const many = m.n > 1;
+    mixSections(m).forEach(section => {
+      const scale = many && section.scaled;
+      if (section.title) sec.append(el("div", {class:"badge",
+        style:"margin:14px 0 6px", text: section.title +
+          (section.title === "Master mix" ? " — for all " + m.n + " tubes" : "")}));
+      const tb = el("tbody");
+      section.lines.forEach(line => {
+        const cells = [
+          el("td", {text:line.name}),
+          el("td", {class:"n note", text: line.conc
+            ? f2(line.conc) + (line.unit ? " " + line.unit : "") : ""}),
+          el("td", {class:"n", text: line.uL === null ? "—" : f2(line.uL)})
+        ];
+        if (scale) cells.push(el("td", {class:"n",
+          text: line.uL === null ? "—" : f2(line.uL * m.mult)}));
+        tb.append(el("tr", {}, cells));
+      });
+      const totals = [el("td", {text:section.totalName}), el("td", {}),
+                      el("td", {class:"n", text:f2(section.total)})];
+      if (scale) totals.push(el("td", {class:"n", text:f2(section.total * m.mult)}));
+      tb.append(el("tr", {class:"mix-total"}, totals));
+      const cols = [el("th", {text:"Component"}),
+                    el("th", {class:"n", text: m.kind === "pcr" ? "Stock" : "Stock (ng/µL)"}),
+                    el("th", {class:"n", text: scale ? "1 reaction (µL)"
+                              : many && !section.scaled ? "Per tube (µL)" : "Volume (µL)"})];
+      if (scale) cols.push(el("th", {class:"n", text: m.n + "× (µL)"}));
+      sec.append(el("div", {class:"scroll"},
+        el("table", {}, [el("thead", {}, el("tr", {}, cols)), tb])));
+    });
+    const ext = extensionLines(m);
+    if (ext.length) sec.append(el("p", {class:"note",
+      style:"margin-top:12px;line-height:1.7;white-space:pre-line", text:ext.join("\n")}));
+    sec.append(el("p", {class:"note", style:"margin-top:10px", text: m.kind === "pcr"
+      ? (m.n > 1
+          ? "Make the master mix on ice with the polymerase last, split it between the tubes, then add each template."
+          : "Add water first, then the buffer and dNTPs, then primers and template, and the polymerase last, on ice.")
+      : (m.n > 1
+          ? "Pre-mix water, buffer, ligase and enzyme for all tubes; add each DNA separately unless every tube is the same assembly."
+          : "Add water first, then buffer, then DNA, and the enzymes last on ice.")}));
+    body.append(sec);
+  });
+  $("#mixSub").textContent = multi ? subs.join("   ·   ") : "";
+  $("#saveMix").hidden = false;
+  $("#saveMix").textContent = "Save as .txt file";
+  $("#csvMix").hidden = false;
+  $("#csvMix").textContent = "Save as .csv file";
+  $("#mixDlg").showModal();
+}
+
+/* One line per thing that goes in the tube: what it is, the stock it comes from,
+   and the volume. Nothing else — this is read while pipetting. */
+function mixLines(m){
+  const lines = [{name:"Nuclease-free water", conc:null, unit:"", uL:m.water}];
+  m.comps.forEach(c => lines.push({name:c.name, conc:null, unit:"", uL:c.uL}));
+  m.dna.forEach(d => lines.push({name:d.mix, conc:d.conc, unit:d.unit || "",
+                                 uL:d.uL, part:d.part}));
+  return lines;
+}
+
+/* For several PCR tubes the template is the one thing that differs, so it leaves
+   the master mix: you aliquot the mix, then add each template separately. */
+function mixSections(m){
+  const all = mixLines(m);
+  if (m.kind !== "pcr" || m.n < 2)
+    return [{ title:"", lines:all, totalName:"Total", total:m.V, scaled:true }];
+  const tpl = all.filter(l => l.part === "template");
+  const rest = all.filter(l => l.part !== "template");
+  const tplUL = tpl.reduce((a,l) => a + (l.uL || 0), 0);
+  const per = m.V - tplUL;
+  return [
+    { title:"Master mix", lines:rest, totalName:"Master mix total", total:per, scaled:true },
+    { title:"Then in each tube", total:m.V, totalName:"Each tube", scaled:false,
+      lines:[{name:"Master mix, per tube", conc:null, unit:"", uL:per}].concat(tpl) }
+  ];
+}
+
+function mixAsText(list){
+  const kinds = new Set(list.map(a => protoKind(a)));
+  const out = [kinds.size !== 1 ? "REACTION MIXES"
+             : kinds.has("pcr") ? "PCR REACTION MIX"
+             : kinds.has("if") ? "IN-FUSION REACTION MIX"
+             : "GOLDEN GATE REACTION MIX", today(), ""];
+  list.forEach(asm => {
+    const m = computeMix(asm);
+    out.push(asm.name);
+    out.push(m.P.name + " — " + f2(m.V) + " µL per reaction" +
+      (m.n > 1 ? ", " + m.n + " reactions" : ""));
+    const many = m.n > 1;
+    const width = 50 + 14 + 12 + (many ? 12 : 0);
+    mixSections(m).forEach(section => {
+      const scale = many && section.scaled;
+      out.push("".padEnd(width, "-"));
+      if (section.title) out.push(section.title +
+        (section.title === "Master mix" ? " — for all " + m.n + " tubes" : ""));
+      out.push("Component".padEnd(50) + (m.kind === "pcr" ? "stock" : "stock ng/µL").padStart(14) +
+        (scale ? "1 rx (µL)".padStart(12) + (m.n + "× (µL)").padStart(12)
+               : (many && !section.scaled ? "per tube" : "volume (µL)").padStart(12)));
+      const put = (name, stock, v) => out.push(String(name).padEnd(50) +
+        String(stock || "").padStart(14) +
+        (v === null ? "—" : f2(v)).padStart(12) +
+        (scale ? (v === null ? "—" : f2(v*m.mult)).padStart(12) : ""));
+      section.lines.forEach(l => put(l.name,
+        l.conc ? f2(l.conc) + (l.unit ? " " + l.unit : "") : "", l.uL));
+      out.push("".padEnd(width, "-"));
+      put(section.totalName.toUpperCase(), "", section.total);
+    });
+    const ext = extensionLines(m);
+    if (ext.length){ out.push(""); ext.forEach(l => out.push(l)); }
+    const fl = flagsFor(m);
+    if (fl.length){ out.push(""); fl.forEach(([k,t]) => out.push((k === "bad" ? "! " : "- ") + t)); }
+    out.push(""); out.push("");
+  });
+  if (kinds.has("gg"))
+    out.push("Golden Gate masses from 615.96 x bp x fmol x 1e-6 ng; volume = mass / stock concentration.");
+  if (kinds.has("if"))
+    out.push("In-Fusion splits the total ng by molar ratio (share = bp x ratio weight); volume = ng / stock concentration.");
+  if (kinds.has("pcr"))
+    out.push("Primer volume = reaction volume x final uM / stock uM; template volume = ng / (ng/uL).");
+  return out.join("\n");
+}
+
+/* ---- clipboard: a real table for Word and PowerPoint, tabs for Excel ----
+   Numbers follow the reader's own decimal separator, so Excel treats them as
+   numbers and not as text. The .txt file keeps its fixed-width layout. */
+const DEC = (() => { try { return (1.1).toLocaleString().indexOf(",") > -1 ? "," : "."; }
+                     catch (e) { return "."; } })();
+const fx = n => n === null || n === undefined ? "" : f2(n).replace(".", DEC);
+const esc = s => String(s).replace(/[&<>"]/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* one block per section, so a copied table keeps the master mix apart */
+function mixBlocks(m){
+  const many = m.n > 1;
+  return mixSections(m).map(section => {
+    const scale = many && section.scaled;
+    const head = ["Component", m.kind === "pcr" ? "Stock" : "Stock (ng/µL)",
+                  scale ? "1 reaction (µL)"
+                        : (many && !section.scaled ? "Per tube (µL)" : "Volume (µL)")];
+    if (scale) head.push(m.n + "× (µL)");
+    const body = section.lines.map(l => {
+      const row = [l.name, fx(l.conc) + (l.conc && l.unit ? " " + l.unit : ""), fx(l.uL)];
+      if (scale) row.push(fx(l.uL === null ? null : l.uL * m.mult));
+      return row;
+    });
+    const total = [section.totalName, "", fx(section.total)];
+    if (scale) total.push(fx(section.total * m.mult));
+    body.push(total);
+    return { title: section.title && (section.title +
+      (section.title === "Master mix" ? " — for all " + m.n + " tubes" : "")), head, body };
+  });
+}
+
+function mixAsHTML(list){
+  const F = "font-family:Calibri,Arial,sans-serif;font-size:11pt";
+  let h = '<meta charset="utf-8">';
+  list.forEach(asm => {
+    const m = computeMix(asm);
+    h += '<p style="' + F + '"><b>' + esc(asm.name) + '</b><br>' + esc(m.P.name) +
+         " — " + fx(m.V) + " µL per reaction" + (m.n > 1 ? ", " + m.n + " reactions" : "") + '</p>';
+    mixBlocks(m).forEach(({title, head, body}) => {
+      if (title) h += '<p style="' + F + ';margin:10px 0 4px"><b>' + esc(title) + "</b></p>";
+      h += '<table border="1" cellspacing="0" cellpadding="5" style="border-collapse:collapse;' + F + '">';
+      h += "<tr>" + head.map((c,i) =>
+        '<th align="' + (i ? "right" : "left") + '" style="background:#eef2ef">' + esc(c) + "</th>").join("") + "</tr>";
+      body.forEach((r, ri) => {
+        const last = ri === body.length - 1;
+        h += "<tr>" + r.map((c,i) => "<td align='" + (i ? "right" : "left") + "'" +
+          (last ? " style='font-weight:bold'" : "") + ">" + esc(c) + "</td>").join("") + "</tr>";
+      });
+      h += "</table>";
+    });
+    const ext = extensionLines(m);
+    if (ext.length) h += '<p style="' + F + '">' + ext.map(esc).join("<br>") + "</p>";
+  });
+  return h;
+}
+
+function mixAsTSV(list){
+  const out = [];
+  list.forEach(asm => {
+    const m = computeMix(asm);
+    out.push(asm.name);
+    out.push(m.P.name + " — " + fx(m.V) + " µL per reaction" +
+      (m.n > 1 ? ", " + m.n + " reactions" : ""));
+    mixBlocks(m).forEach(({title, head, body}) => {
+      if (title) out.push(title);
+      out.push(head.join("\t"));
+      body.forEach(r => out.push(r.join("\t")));
+      out.push("");
+    });
+    extensionLines(m).forEach(l => out.push(l));
+    out.push("");
+  });
+  return out.join("\n");
+}
+
+/* The page runs in a sandboxed frame where navigator.clipboard.write is often
+   refused, so the selection-based copy goes first: it is a plain user-gesture
+   copy and carries both the HTML table and the tab-separated text. */
+function copyRichSync(html, tsv){
+  const holder = el("div", {});
+  holder.setAttribute("style", "position:fixed;left:-10000px;top:0;white-space:normal");
+  holder.innerHTML = html;
+  document.body.append(holder);
+  const sel = window.getSelection();
+  const kept = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+  const range = document.createRange();
+  range.selectNodeContents(holder);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const onCopy = e => {
+    e.clipboardData.setData("text/html", html);
+    e.clipboardData.setData("text/plain", tsv);
+    e.preventDefault();
+  };
+  document.addEventListener("copy", onCopy, true);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  document.removeEventListener("copy", onCopy, true);
+  sel.removeAllRanges();
+  if (kept) sel.addRange(kept);
+  holder.remove();
+  return ok;
+}
+
+async function copyMixToClipboard(){
+  const btn = $("#copyMix");
+  const html = mixAsHTML(mixShown), tsv = mixAsTSV(mixShown);
+  let how = "";
+  if (copyRichSync(html, tsv)) how = "Copied as a table";
+  else {
+    try {
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write){
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/html": new Blob([html], {type:"text/html"}),
+          "text/plain": new Blob([tsv], {type:"text/plain"})
+        })]);
+        how = "Copied as a table";
+      } else throw new Error("no rich clipboard");
+    } catch (e) {
+      try { await navigator.clipboard.writeText(tsv); how = "Copied as columns of text"; }
+      catch (e2) { how = "Copy refused — use Save as .csv"; }
+    }
+  }
+  btn.textContent = how;
+  setTimeout(() => btn.textContent = "Copy table", 2600);
+}
+
+/* Excel reads a CSV by its own rules: semicolons where the decimal mark is a
+   comma, and a byte-order mark so µ and · survive. */
+function mixAsCSV(list){
+  const sep = DEC === "," ? ";" : ",";
+  const q = v => /["\n;,\t]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
+  const out = [];
+  list.forEach(asm => {
+    const m = computeMix(asm);
+    out.push(q(asm.name));
+    out.push(q(m.P.name + " — " + fx(m.V) + " µL per reaction" +
+      (m.n > 1 ? ", " + m.n + " reactions" : "")));
+    mixBlocks(m).forEach(({title, head, body}) => {
+      if (title) out.push(q(title));
+      out.push(head.map(q).join(sep));
+      body.forEach(r => out.push(r.map(q).join(sep)));
+      out.push("");
+    });
+    extensionLines(m).forEach(l => out.push(q(l)));
+    out.push("");
+  });
+  return "\uFEFF" + out.join("\r\n");
+}
+
+/* the file says what it holds: PCR_, GoldenGate_, or Reactions_ for a mixed batch */
+const protoKind = asm => (protoOf(asm) || {}).kind || "gg";
+
+function mixFileStem(){
+  const kinds = new Set(mixShown.map(a => protoKind(a)));
+  const tag = kinds.size > 1 ? "Reactions"
+    : kinds.has("pcr") ? "PCR" : kinds.has("if") ? "InFusion" : "GoldenGate";
+  return mixShown.length > 1
+    ? tag + "_" + mixShown.length + "_reactions_" + today()
+    : tag + "_" + safeName(mixShown[0].name) + "_" + today();
+}
+
+async function saveMixCSV(){
+  const btn = $("#csvMix");
+  const name = mixFileStem() + ".csv";
+  btn.disabled = true;
+  try {
+    await saveFile(name, mixAsCSV(mixShown));
+    btn.textContent = "Saved";
+  } catch (err) {
+    btn.textContent = err && err.code === "declined" ? "Save cancelled" : "Could not save it";
+  }
+  btn.disabled = false;
+  setTimeout(() => btn.textContent = "Save as .csv file", 2600);
+}
+
+async function saveMixFile(){
+  const btn = $("#saveMix");
+  const name = mixFileStem() + ".txt";
+  btn.disabled = true;
+  try {
+    await saveFile(name, mixAsText(mixShown));
+    btn.textContent = "Saved";
+  } catch (err) {
+    const code = err && err.code;
+    btn.textContent = code === "declined" ? "Save cancelled"
+      : code === "rate_limited" ? "Busy — try again"
+      : "Could not save — use Copy as text";
+  }
+  btn.disabled = false;
+  setTimeout(() => btn.textContent = "Save as .txt file", 2600);
+}
+
+/* ============================== parts library ============================== */
+function renderLib(){
+  const q = ($("#libSearch").value || "").toLowerCase().trim();
+  const setF = $("#libSet").value;
+  const miss = $("#libMissing").value;
+  const sets = [...new Set(S.parts.map(p => p.set || "Other"))];
+  const sel = $("#libSet");
+  if (sel.dataset.sets !== sets.join("|")){
+    const keep = sel.value;
+    sel.innerHTML = "";
+    sel.append(el("option", {value:"", text:"All collections"}));
+    sets.forEach(s => sel.append(el("option", {value:s, text:s})));
+    sel.dataset.sets = sets.join("|");
+    sel.value = sets.includes(keep) ? keep : "";
+  }
+  const rows = S.parts.filter(p => {
+    if (setF && (p.set||"Other") !== setF) return false;
+    if (miss === "missing" && p.bp) return false;
+    if (miss === "known" && !p.bp) return false;
+    if (!q) return true;
+    return (p.plasmid + " " + p.name + " " + (p.type||"") + " " + (p.set||"")).toLowerCase().includes(q);
+  });
+  const tb = $("#libRows");
+  tb.innerHTML = "";
+  rows.forEach(p => tb.append(el("tr", {}, [
+    el("td", {class:"num", text:p.plasmid || "—"}),
+    el("td", {text:p.name}),
+    el("td", {text:p.type || "—"}),
+    el("td", {text:p.set || "Other"}),
+    el("td", {class:"n", text: p.bp ? String(p.bp) : "—"}),
+    el("td", {class:"n", text: p.conc ? f2(p.conc) : "—"}),
+    el("td", {}, el("button", {class:"ghost", type:"button", text:"Edit",
+      onclick:() => openPartDlg(p)}))
+  ])));
+  if (!rows.length) tb.append(el("tr", {}, el("td", {colspan:"7", class:"empty",
+    text:"No part matches that."})));
+  const missing = S.parts.filter(p => !p.bp).length;
+  $("#libCount").textContent = S.parts.length + " parts, " + missing +
+    " without a length. Showing " + rows.length + ".";
+}
+
+/* ---- import parts from a spreadsheet ----
+   Fixed column order, so the file never has to match the library's internal shape:
+   Plasmid | Name | Part type | Collection | Length (bp) | Default stock (ng/µL) */
+const IMPORT_COLS = ["Plasmid","Name","Part type","Collection","Length (bp)","Default stock (ng/µL)"];
+let impParsed = null;
+
+/* a number as people type it in either locale: 1 234,5 / 1,234.5 / 2694 */
+function numLoose(v){
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  let s = String(v).trim().replace(/\s|\u00a0/g, "");
+  if (!s) return null;
+  s = s.replace(/[^\d.,-]/g, "");
+  const dot = s.lastIndexOf("."), comma = s.lastIndexOf(",");
+  if (dot > -1 && comma > -1){
+    const dec = dot > comma ? "." : ",";
+    s = s.replace(dec === "." ? /,/g : /\./g, "").replace(",", ".");
+  } else if (comma > -1){
+    s = s.split(",").length > 2 ? s.replace(/,/g, "") : s.replace(",", ".");
+  }
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseDelimited(text){
+  const first = text.split(/\r?\n/).find(l => l.trim()) || "";
+  const counts = {"\t":(first.match(/\t/g)||[]).length, ";":(first.match(/;/g)||[]).length,
+                  ",":(first.match(/,/g)||[]).length};
+  const sep = Object.keys(counts).reduce((a,b) => counts[b] > counts[a] ? b : a, "\t");
+  const rows = [];
+  let row = [], cell = "", qt = false;
+  for (let i = 0; i < text.length; i++){
+    const c = text[i];
+    if (qt){
+      if (c === '"'){ if (text[i+1] === '"'){ cell += '"'; i++; } else qt = false; }
+      else cell += c;
+    } else if (c === '"') qt = true;
+    else if (c === sep){ row.push(cell); cell = ""; }
+    else if (c === "\n"){ row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (c !== "\r") cell += c;
+  }
+  row.push(cell);
+  if (row.some(x => x !== "")) rows.push(row);
+  return rows;
+}
+
+async function readImportFile(file){
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (ext === "xlsx" || ext === "xls"){
+    if (!window.XLSX) throw new Error(
+      "The spreadsheet reader did not load, so .xlsx cannot be read here. In Excel use " +
+      "File ▸ Save As ▸ CSV and import that instead.");
+    const wb = XLSX.read(await file.arrayBuffer(), {type:"array"});
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    if (!ws) throw new Error("That workbook has no sheets.");
+    return XLSX.utils.sheet_to_json(ws, {header:1, blankrows:false, raw:true, defval:""});
+  }
+  return parseDelimited(await file.text());
+}
+
+function analyseImport(rows){
+  const items = [], skipped = [];
+  rows.forEach((raw, i) => {
+    const c = (raw || []).map(x => x === null || x === undefined ? "" : String(x).trim());
+    if (!c.some(x => x)) return;
+    if (i === 0 && /^(plasmid|name|id)$/i.test(c[0] || "") ) return;        // header row
+    if (i === 0 && /^name$/i.test(c[1] || "")) return;
+    const name = c[1] || "";
+    if (!name){ skipped.push("Row " + (i+1) + ": no name"); return; }
+    const data = {
+      plasmid: c[0] || "", name,
+      type: c[2] || "", set: c[3] || "Imported",
+      bp: numLoose(c[4]), conc: numLoose(c[5])
+    };
+    const existing = S.parts.find(p =>
+      (data.plasmid && p.plasmid && p.plasmid.toLowerCase() === data.plasmid.toLowerCase()) ||
+      (!data.plasmid && p.name.toLowerCase() === name.toLowerCase() &&
+        (p.set||"").toLowerCase() === data.set.toLowerCase()));
+    items.push({ data, existing: existing || null });
+  });
+  return { items, skipped };
+}
+
+function renderImportPreview(){
+  const box = $("#impPreview");
+  const msg = $("#impMsg");
+  box.innerHTML = "";
+  if (!impParsed) return;
+  const upd = $("#impUpdate").checked;
+  const neu = impParsed.items.filter(it => !it.existing).length;
+  const hit = impParsed.items.length - neu;
+  msg.className = impParsed.items.length ? "flag ok" : "flag warn";
+  msg.textContent = impParsed.items.length
+    ? "Read " + impParsed.items.length + " parts: " + neu + " new, " + hit + " already in the library."
+    : "No usable rows. Check that Name is the second column.";
+  $("#impUpdateWrap").hidden = !hit;
+  $("#impGo").disabled = !impParsed.items.length || (!neu && !upd);
+  const willDo = neu + (upd ? hit : 0);
+  $("#impGo").textContent = !willDo ? "Nothing to add"
+    : "Import " + willDo + (willDo === 1 ? " part" : " parts");
+
+  const tb = el("tbody");
+  impParsed.items.slice(0, 14).forEach(it => {
+    const state = !it.existing ? ["new", "var(--ok)"]
+      : upd ? ["overwrite", "var(--warn)"] : ["skipped", "var(--ink-soft)"];
+    tb.append(el("tr", {}, [
+      el("td", {text: it.data.plasmid || "—"}),
+      el("td", {text: it.data.name}),
+      el("td", {text: it.data.type || "—"}),
+      el("td", {text: it.data.set}),
+      el("td", {class:"n", text: it.data.bp ?? "—"}),
+      el("td", {class:"n", text: it.data.conc ?? "—"}),
+      el("td", {text: state[0], style:"color:" + state[1]})
+    ]));
+  });
+  const head = el("thead", {}, el("tr", {},
+    IMPORT_COLS.concat("Status").map(h => el("th", {text:h}))));
+  box.append(el("div", {class:"scroll", style:"margin-top:12px"}, el("table", {}, [head, tb])));
+  if (impParsed.items.length > 14)
+    box.append(el("p", {class:"note", text:"…and " + (impParsed.items.length - 14) + " more rows."}));
+  if (impParsed.skipped.length)
+    box.append(el("p", {class:"note", style:"color:var(--warn)",
+      text:"Skipped: " + impParsed.skipped.slice(0,5).join("; ") +
+           (impParsed.skipped.length > 5 ? " and " + (impParsed.skipped.length-5) + " more" : "")}));
+}
+
+async function handleImportFile(file){
+  const msg = $("#impMsg");
+  impParsed = null;
+  $("#impGo").disabled = true;
+  $("#impPreview").innerHTML = "";
+  try {
+    impParsed = analyseImport(await readImportFile(file));
+    renderImportPreview();
+  } catch (err){
+    msg.className = "flag bad";
+    msg.textContent = err.message || "That file could not be read.";
+  }
+}
+
+function applyImport(){
+  if (!impParsed) return;
+  const upd = $("#impUpdate").checked;
+  let added = 0, updated = 0, left = 0;
+  impParsed.items.forEach(it => {
+    if (it.existing){
+      if (!upd){ left++; return; }
+      Object.assign(it.existing, it.data);
+      updated++;
+    } else {
+      S.parts.push(Object.assign({id:uid("i")}, it.data));
+      added++;
+    }
+  });
+  impParsed = null;
+  $("#impDlg").close();
+  save(); renderLib(); renderRows();
+  $("#libCount").textContent = "Imported " + added + " new parts" +
+    (updated ? ", overwrote " + updated : "") + (left ? ", left " + left + " unchanged" : "") +
+    ". " + S.parts.length + " parts in the library.";
+}
+
+async function importTemplate(){
+  const rows = [IMPORT_COLS,
+    ["pYTK097","pGAL7 promoter","2","Lab stock",2410,58.2],
+    ["","Homol arm UP/Left Va","level 1 / part 7","Vector set Ag",2512,""]];
+  const btn = $("#impTemplate");
+  try {
+    if (window.XLSX){
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "Parts");
+      const buf = XLSX.write(wb, {bookType:"xlsx", type:"array"});
+      await saveFile("Parts_import_template.xlsx", new Blob([buf]));
+    } else {
+      await saveFile("Parts_import_template.csv", rows.map(r => r.join(",")).join("\n"));
+    }
+    btn.textContent = "Saved";
+  } catch (err){
+    btn.textContent = err && err.code === "declined" ? "Cancelled" : "Could not save it";
+  }
+  setTimeout(() => btn.textContent = "Get a blank template", 2600);
+}
+
+let editingPart = null;
+let deleteArmed = false;
+function openPartDlg(p){
+  editingPart = p || null;
+  deleteArmed = false;
+  $("#partDlgTitle").textContent = p ? "Edit part" : "Add part";
+  $("#pfId").value = p ? (p.plasmid||"") : "";
+  $("#pfName").value = p ? p.name : "";
+  $("#pfType").value = p ? (p.type||"") : "";
+  $("#pfSet").value = p ? (p.set||"") : "Lab stock";
+  $("#pfBp").value = p && p.bp ? p.bp : "";
+  $("#pfConc").value = p && p.conc ? p.conc : "";
+  const del = $("#pfDelete");
+  del.hidden = !p;
+  del.textContent = "Delete part";
+  const used = p ? S.assemblies.filter(a => a.rows.some(r => r.partId === p.id)) : [];
+  $("#pfUsed").textContent = used.length
+    ? "Used in " + used.map(a => a.name).join(", ") + ". Deleting it empties those rows."
+    : "";
+  $("#partDlg").showModal();
+}
+function deletePart(){
+  const p = editingPart;
+  if (!p) return;
+  if (!deleteArmed){
+    deleteArmed = true;
+    $("#pfDelete").textContent = "Click again to delete";
+    return;
+  }
+  S.assemblies.forEach(a => a.rows.forEach(r => {
+    if (r.partId === p.id){ r.partId = ""; r.bp = null; }
+  }));
+  S.parts = S.parts.filter(x => x !== p);
+  editingPart = null;
+  $("#partDlg").close();
+  save(); renderLib(); renderRows(); renderAsmBar();
+}
+
+/* ============================== protocols ============================== */
+let editingProtoId = null;
+let protoDraft = null;     // edits live on a copy until the save dialog decides where they go
+
+const protoNameTaken = (name, exceptId) => S.protocols.some(p =>
+  p.id !== exceptId && p.name.trim().toLowerCase() === (name||"").trim().toLowerCase());
+
+function freeProtoName(base){
+  let name = base, n = 2;
+  while (protoNameTaken(name, null)) name = base + " " + (n++);
+  return name;
+}
+
+/* Reagent rows, shared by the create dialog and the edit form. Shares of the
+   reaction are typed as percentages and stored as fractions. */
+function compEditor(P, onChange){
+  const wrap = el("div", {class:"comp-list"});
+  const draw = () => {
+    wrap.innerHTML = "";
+    (P.components || []).forEach((c, ci) => {
+      const nameIn = el("input", {value:c.name, class:"tbl-in", "aria-label":"Reagent name"});
+      nameIn.addEventListener("input", () => { c.name = nameIn.value; onChange(); });
+
+      const modeIn = el("select", {class:"tbl-in", "aria-label":"How the volume is set"});
+      modeIn.append(el("option", {value:"fraction", text:"% of reaction"}));
+      modeIn.append(el("option", {value:"fixed", text:"fixed µL"}));
+      modeIn.value = c.mode;
+
+      const valIn = el("input", {type:"number", step:"0.01", min:"0", class:"tbl-in num",
+        "aria-label":"Volume value"});
+      const show = () => {
+        valIn.value = c.mode === "fraction"
+          ? Math.round((num(c.value)||0) * 10000) / 100 : (c.value ?? "");
+      };
+      const eq = el("span", {class:"note num"});
+      const equals = () => {
+        const V = num(P.volume) || 0;
+        eq.textContent = "= " + f2(c.mode === "fraction" ? (num(c.value)||0) * V : (num(c.value)||0)) + " µL";
+      };
+      show(); equals();
+
+      valIn.addEventListener("input", () => {
+        const v = num(valIn.value) || 0;
+        c.value = c.mode === "fraction" ? v / 100 : v;
+        equals(); onChange();
+      });
+      modeIn.addEventListener("change", () => {
+        const V = num(P.volume) || 1;
+        c.value = modeIn.value === "fixed" ? (num(c.value)||0) * V : (num(c.value)||0) / V;
+        c.mode = modeIn.value;
+        show(); equals(); onChange();
+      });
+
+      wrap.append(el("div", {class:"comp-row"}, [
+        nameIn, modeIn, valIn,
+        el("div", {class:"srow"}, [eq, el("button", {class:"ghost danger", type:"button", text:"✕",
+          "aria-label":"Remove " + c.name,
+          onclick:() => { P.components.splice(ci,1); draw(); onChange(); }})])
+      ]));
+    });
+    wrap.append(el("button", {class:"ghost", type:"button", text:"+ Add reagent",
+      style:"margin-top:6px", onclick:() => {
+        (P.components ||= []).push({name:"New reagent", mode:"fixed", value:0.5});
+        draw(); onChange();
+      }}));
+  };
+  draw();
+  wrap.refresh = draw;
+  return wrap;
+}
+
+function protoReadOnly(P){
+  const V = num(P.volume) || 0;
+  const body = el("div", {class:"card-b proto-card"});
+  const facts = el("div", {class:"proto-grid"});
+  (P.kind === "pcr"
+    ? [["Enzyme", P.enzyme || "—"],
+       ["Reaction volume", f2(V) + " µL"],
+       ["Primers", f2(num(P.primerFinal)||0) + " µM each"],
+       ["Primer stock", f2(num(P.primerStock)||0) + " µM"],
+       ["Template", TPL_CHIP(P)],
+       ["Extension", perKbMin(P)
+          ? (perKbMin(P) === perKbMax(P) ? perKbMin(P) : perKbMin(P) + "–" + perKbMax(P)) +
+            " s/kb at " + (num(P.extTemp) || 72) + " °C" : "—"],
+       ["Final extension", (P.finalExtMode || "fixed") === "perKb"
+          ? (num(P.finalExtSecPerKb) ? P.finalExtSecPerKb + " s/kb" : "—")
+          : (num(P.finalExtMinMin) || num(P.finalExtMaxMin)
+              ? rangeText((num(P.finalExtMinMin)||num(P.finalExtMaxMin))*60,
+                          (num(P.finalExtMaxMin)||num(P.finalExtMinMin))*60) : "—")]]
+    : P.kind === "if"
+    ? [["Enzyme", P.enzyme || "—"],
+       ["Reaction volume", f2(V) + " µL"],
+       ["Total amount of DNA", f2(num(P.totalNg)||0) + " ng"],
+       ["Insert:backbone ratio", (num(P.ratio)||1) + ":1"]]
+    : [["Enzyme", P.enzyme || "—"],
+       ["Reaction volume", f2(V) + " µL"],
+       ["Backbone", (num(P.backboneFmol)||0) + " fmol"],
+       ["Insert:backbone ratio", (num(P.ratio)||1) + ":1"]]
+  ).forEach(([k,v]) => facts.append(el("div", {}, [
+    el("div", {class:"badge", text:k}),
+    el("div", {class:"num", style:"font-size:1.02rem", text:v})
+  ])));
+  body.append(facts);
+
+  const list = el("div", {class:"comp-list"});
+  (P.components||[]).forEach(c => {
+    const uL = c.mode === "fraction" ? (num(c.value)||0) * V : (num(c.value)||0);
+    list.append(el("div", {class:"comp-ro"}, [
+      el("span", {text:c.name}),
+      el("span", {class:"note", text: c.mode === "fraction"
+        ? (Math.round((num(c.value)||0)*1000)/10) + "% of the reaction" : "fixed"}),
+      el("b", {class:"num", text:f2(uL) + " µL"})
+    ]));
+  });
+  const water = V - (P.components||[]).reduce((a,c) =>
+    a + (c.mode === "fraction" ? (num(c.value)||0)*V : (num(c.value)||0)), 0);
+  list.append(el("div", {class:"comp-ro"}, [
+    el("span", {class:"note", text:"Water and DNA"}),
+    el("span", {class:"note", text:"whatever is left"}),
+    el("b", {class:"num note", text:f2(water) + " µL"})
+  ]));
+  body.append(el("div", {}, [
+    el("div", {class:"badge", text:"Reagents", style:"margin-bottom:6px"}), list ]));
+  if (P.notes) body.append(el("details", {}, [
+    el("summary", {class:"note", style:"cursor:pointer", text:"Notes"}),
+    notesBlock(P.notes)
+  ]));
+  return body;
+}
+
+/* Notes are a wall of text at the bench, so each line is read on its own: one
+   bullet per line, blank lines keeping their break, and any address clickable.
+   The text itself is never touched — this only changes how it is laid out. */
+const URL_RE = /(https?:\/\/[^\s,;)]+|www\.[^\s,;)]+)/g;
+
+function notesLine(line){
+  const li = el("li", {});
+  let at = 0;
+  line.replace(URL_RE, (url, _m, i) => {
+    if (i > at) li.append(document.createTextNode(line.slice(at, i)));
+    li.append(el("a", {href: url.startsWith("http") ? url : "https://" + url,
+                       target:"_blank", rel:"noopener noreferrer", text:url}));
+    at = i + url.length;
+    return url;
+  });
+  if (at < line.length) li.append(document.createTextNode(line.slice(at)));
+  return li;
+}
+
+function notesBlock(text){
+  const wrap = el("div", {class:"notes-block"});
+  String(text).split(/\n\s*\n/).forEach(para => {
+    const lines = para.split("\n").map(s => s.trim()).filter(Boolean);
+    if (!lines.length) return;
+    wrap.append(el("ul", {class:"notes-list"}, lines.map(notesLine)));
+  });
+  return wrap;
+}
+
+/* Deleting a protocol is final, but the ones the app ships with can always come
+   back: this adds any that are missing and leaves everything else alone. */
+function restoreBuiltInProtocols(){
+  const added = defaultProtocols().filter(d => !S.protocols.some(p =>
+    p.id === d.id || p.name.trim().toLowerCase() === d.name.trim().toLowerCase()));
+  added.forEach(d => S.protocols.push(d));
+  if (added.length) save();
+  return added;
+}
+const isBuiltIn = P => defaultProtocols().some(d =>
+  d.id === P.id || d.name.trim().toLowerCase() === (P.name||"").trim().toLowerCase());
+
+/* ---- the two divisions ---- */
+let openDivision = null;        // null shows the division cards
+
+const DIVISIONS = [
+  ["gg", "Golden Gate Assembly"],
+  ["pcr", "PCR"],
+  ["if", "In-Fusion"]
+];
+
+function restoreAndReport(){
+  const added = restoreBuiltInProtocols();
+  renderProtocols(); renderProtoPick();
+  if (A()) renderReaction();
+  const msg = added.length
+    ? "Brought back " + added.map(p => p.name).join(", ") + "."
+    : "Every built-in protocol is already here.";
+  $("#dataMsg").textContent = msg;
+  return msg;
+}
+
+function renderDivisions(){
+  const box = $("#protoDivisions");
+  box.innerHTML = "";
+  DIVISIONS.forEach(([k, title]) => {
+    const n = S.protocols.filter(p => (p.kind||"gg") === k).length;
+    box.append(el("button", {class:"div-card", type:"button",
+      onclick:() => { openDivision = k; renderProtocols(); }}, [
+      el("h3", {text:title}),
+      el("div", {class:"count", text: n + (n === 1 ? " protocol" : " protocols")})
+    ]));
+  });
+}
+
+/* a flat final extension, or one that grows with the amplicon */
+function finalExtField(D, onChange){
+  const sel = el("select", {class:"tbl-in", "aria-label":"How the final extension is set"});
+  [["fixed","A set time"],["perKb","Per kb, like the extension"]]
+    .forEach(([v,t]) => sel.append(el("option", {value:v, text:t})));
+  sel.value = D.finalExtMode || (num(D.finalExtSecPerKb) ? "perKb" : "fixed");
+  sel.addEventListener("change", () => {
+    D.finalExtMode = sel.value;
+    if (sel.value === "perKb" && !num(D.finalExtSecPerKb)) D.finalExtSecPerKb = 90;
+    if (sel.value === "fixed" && !num(D.finalExtMinMin)){ D.finalExtMinMin = 5; D.finalExtMaxMin = 10; }
+    onChange();
+  });
+  return el("label", {class:"f"}, [el("span", {text:"Final extension"}), sel]);
+}
+
+/* how this protocol's template normally goes in */
+function tplModeField(D, onChange){
+  const sel = el("select", {class:"tbl-in", "aria-label":"How the template goes in"});
+  [["mass","A measured mass of DNA"],["volume","A set volume"],["colony","A colony"]]
+    .forEach(([v,t]) => sel.append(el("option", {value:v, text:t})));
+  sel.value = D.templateMode || "mass";
+  sel.addEventListener("change", () => {
+    D.templateMode = sel.value;
+    if (sel.value === "volume" && D.templateUL === undefined) D.templateUL = 1;
+    onChange();
+  });
+  return el("label", {class:"f"}, [el("span", {text:"Template, normally"}), sel]);
+}
+
+function renderProtocols(){
+  $("#protoHome").hidden = !!openDivision;
+  $("#protoOpen").hidden = !openDivision;
+  if (!openDivision){ renderDivisions(); return; }
+  const kind = openDivision;
+  const title = (DIVISIONS.find(d => d[0] === kind) || [])[1] || "Protocols";
+  $("#divTitle").textContent = title;
+  const mine = S.protocols.filter(P => (P.kind || "gg") === kind);
+  const box = $("#protoList");
+  box.innerHTML = "";
+  if (!mine.length) box.append(el("div", {class:"card"},
+    el("div", {class:"empty"}, [
+      el("p", {style:"margin:0 0 12px",
+        text:"No " + title + " protocol here. Make one with New protocol, or bring the built-in ones back."}),
+      el("button", {type:"button", class:"primary", text:"Restore the built-in protocols",
+        onclick: restoreAndReport})
+    ])));
+  mine.forEach(P => {
+    const editing = editingProtoId === P.id;
+    const D = editing ? protoDraft : P;        // the form writes to the draft, never to P
+    const inUse = S.assemblies.filter(a => a.protocolId === P.id).length;
+    const body = el("div", {class:"card-b proto-card"});
+
+    if (editing){
+      let comps;
+      const touched = () => { fmolHint(); };
+      const field = (label, key, attrs={}) => {
+        const i = el("input", Object.assign({value: D[key] ?? "", class:"tbl-in"}, attrs));
+        i.addEventListener("input", () => {
+          D[key] = attrs.type === "number" ? num(i.value) : i.value;
+          if (key === "volume" && comps) comps.refresh();
+          touched();
+        });
+        return el("label", {class:"f"}, [el("span", {text:label}), i]);
+      };
+      const pcr = (D.kind || "gg") === "pcr";
+      body.append(el("div", {class:"proto-grid"}, pcr ? [
+        field("Protocol name","name"),
+        field("Enzyme","enzyme",{list:"enzymeList",autocomplete:"off"}),
+        field("Reaction volume (µL)","volume",{type:"number",min:"0",step:"0.5"}),
+        field("Primer final (µM, each)","primerFinal",{type:"number",min:"0",step:"0.05"}),
+        field("Primer stock (µM)","primerStock",{type:"number",min:"0",step:"1"}),
+        tplModeField(D, () => renderProtocols()),
+        (D.templateMode || "mass") === "colony" ? el("div") :
+          (D.templateMode || "mass") === "volume"
+            ? field("Template per tube (µL)","templateUL",{type:"number",min:"0",step:"0.1"})
+            : field("Template per tube (ng)","templateNg",{type:"number",min:"0",step:"0.1"}),
+        field("Extension, least (s/kb)","extSecMinPerKb",{type:"number",min:"0",step:"1"}),
+        field("Extension, most (s/kb)","extSecMaxPerKb",{type:"number",min:"0",step:"1"}),
+        field("Extension at (°C)","extTemp",{type:"number",min:"0",step:"1"}),
+        finalExtField(D, () => renderProtocols()),
+        (D.finalExtMode || "fixed") === "perKb"
+          ? field("Final extension (s/kb)","finalExtSecPerKb",{type:"number",min:"0",step:"1"})
+          : el("div", {class:"proto-grid"}, [
+              field("Final, least (min)","finalExtMinMin",{type:"number",min:"0",step:"0.5"}),
+              field("Final, most (min)","finalExtMaxMin",{type:"number",min:"0",step:"0.5"})
+            ])
+      ] : [
+        field("Protocol name","name"),
+        field("Enzyme","enzyme"),
+        field("Reaction volume (µL)","volume",{type:"number",min:"0",step:"0.5"}),
+        (D.kind === "if")
+          ? field("Total amount of DNA (ng)","totalNg",{type:"number",min:"0",step:"1"})
+          : field("Backbone (fmol)","backboneFmol",{type:"number",min:"0",step:"1"}),
+        field("Insert : backbone ratio","ratio",{type:"number",min:"0",step:"0.5"})
+      ]));
+      const hint = el("p", {class:"note", style:"margin:0"});
+      const fmolHint = () => {
+        if (pcr){
+          const s = num(D.primerStock) || 0, fi = num(D.primerFinal) || 0, v = num(D.volume) || 0;
+          hint.textContent = s && fi
+            ? "Each primer takes " + f2(v * fi / s) + " µL of a " + f2(s) + " µM stock."
+            : "Give a primer stock and a final concentration to see the volume.";
+          return;
+        }
+        const r = num(D.ratio) || 0;
+        if (D.kind === "if"){
+          hint.textContent = f2(num(D.totalNg) || 0) + " ng of DNA in all, split so each insert is " +
+            f2(r) + " × the backbone by moles. A row you retype keeps its ng and the rest share what is left.";
+          return;
+        }
+        const b = num(D.backboneFmol) || 0;
+        hint.textContent = "Each insert gets " + f2(b * r) + " fmol (" + f2(r) + " × " + b +
+          " fmol of backbone).";
+      };
+      fmolHint();
+      body.append(hint);
+
+      comps = compEditor(D, touched);
+      body.append(el("div", {}, [
+        el("div", {class:"badge", text:"Reagents — water and DNA fill the rest",
+          style:"margin-bottom:6px"}), comps ]));
+
+      const notes = el("textarea", {rows:"6", class:"tbl-in", text:D.notes||""});
+      notes.addEventListener("input", () => { D.notes = notes.value; });
+      body.append(el("label", {class:"f"},
+        [el("span", {text:"Notes (cycling, temperatures, anything else)"}), notes]));
+    }
+
+    const head = el("div", {class:"card-h"}, [
+      el("h3", {text: editing ? "Editing " + P.name : P.name}),
+      el("div", {style:"margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"}, [
+        el("button", {class: editing ? "primary" : "ghost", type:"button",
+          text: editing ? "Save changes…" : "Edit",
+          onclick:() => {
+            if (editing){ openSaveProto(P); return; }
+            editingProtoId = P.id;
+            protoDraft = JSON.parse(JSON.stringify(P));
+            renderProtocols();
+            const n = $("#proto-" + P.id);
+            if (n) n.scrollIntoView({block:"nearest"});
+          }}),
+        el("button", {class:"ghost", type:"button", hidden: !editing, text:"Cancel",
+          onclick:() => { editingProtoId = null; protoDraft = null; renderProtocols(); }}),
+        el("button", {class:"ghost", type:"button", hidden: editing,
+          text: A() ? "Use" : "Start a reaction", onclick:() => {
+          if (!A()) addAssembly(P.id);
+          const a = A();
+          a.protocolId = P.id;
+          a.rows.forEach(r => { if (!r.manualFmol) r.fmol = null; });
+          save(); go("reaction"); renderReaction();
+        }}),
+        el("button", {class:"ghost", type:"button", hidden: editing, text:"Duplicate",
+          onclick:() => {
+            const copy = JSON.parse(JSON.stringify(P));
+            copy.id = uid("p");
+            copy.name = freeProtoName(P.name + " (copy)");
+            S.protocols.push(copy); save(); renderProtocols(); renderProtoPick();
+          }}),
+        el("button", {class:"ghost danger", type:"button", text:"Delete", hidden: editing,
+          disabled: S.protocols.length === 1,
+          title: S.protocols.length === 1 ? "The last protocol cannot be deleted" : "",
+          onclick:() => openDeleteProto(P, inUse)})
+      ])
+    ]);
+    box.append(el("div", {class:"card", id:"proto-"+P.id},
+      [head, editing ? body : protoReadOnly(P)]));
+  });
+}
+
+/* ---- save the edits: into this protocol, or as a new one ---- */
+let savingProto = null;
+
+function openSaveProto(P){
+  savingProto = P;
+  $("#spSub").textContent = protoDraft.name === P.name
+    ? "You changed " + P.name + "."
+    : "You renamed " + P.name + " to " + protoDraft.name + ".";
+  $("#spUpdateLabel").textContent = protoDraft.name === P.name
+    ? "Save into " + P.name
+    : "Save into this protocol and rename it " + protoDraft.name;
+  $("#spUpdate").checked = true;
+  $("#spNew").checked = false;
+  $("#spNameWrap").hidden = true;
+  $("#spName").value = freeProtoName(protoDraft.name + " (2)");
+  $("#spErr").textContent = "";
+  $("#saveProtoDlg").showModal();
+}
+
+function finishSaveProto(){
+  const err = $("#spErr");
+  const asNew = $("#spNew").checked;
+  const name = (asNew ? $("#spName").value : protoDraft.name).trim();
+  if (!name){ err.textContent = "Give the protocol a name."; return false; }
+  if (protoNameTaken(name, asNew ? null : savingProto.id)){
+    err.textContent = "There is already a protocol called " + name + ". Protocol names must differ.";
+    return false;
+  }
+  if (asNew){
+    const copy = JSON.parse(JSON.stringify(protoDraft));
+    copy.id = uid("p");
+    copy.name = name;
+    S.protocols.push(copy);
+  } else {
+    const keep = savingProto.id;
+    Object.assign(savingProto, JSON.parse(JSON.stringify(protoDraft)), {id:keep, name});
+  }
+  editingProtoId = null; protoDraft = null; savingProto = null;
+  save(); renderProtocols(); renderProtoPick();
+  if (A()) renderReaction();
+  return true;
+}
+
+/* ---- delete, with a confirmation ---- */
+let deletingProto = null;
+
+function openDeleteProto(P, inUse){
+  deletingProto = P;
+  $("#dpText").textContent = P.name + (isBuiltIn(P)
+    ? " will be removed. It is one of the built-in protocols, so Backup ▸ Restore the built-in protocols brings it back."
+    : " will be removed and cannot be brought back.") +
+    (inUse ? " " + inUse + (inUse === 1 ? " reaction uses" : " reactions use") +
+      " it and will fall back to " +
+      ((S.protocols.find(x => x !== P && (x.kind||"gg") === (P.kind||"gg")) ||
+        S.protocols.find(x => x !== P) || {}).name) + "." : "");
+  $("#delProtoDlg").showModal();
+}
+
+function confirmDeleteProto(){
+  const P = deletingProto;
+  deletingProto = null;
+  $("#delProtoDlg").close();
+  if (!P || S.protocols.length === 1) return;
+  S.protocols = S.protocols.filter(x => x !== P);
+  if (editingProtoId === P.id){ editingProtoId = null; protoDraft = null; }
+  /* a reaction falls back to another protocol of its own kind where there is one,
+     so a Golden Gate reaction never turns into a PCR behind your back */
+  const fallback = S.protocols.find(x => (x.kind||"gg") === (P.kind||"gg")) || S.protocols[0];
+  S.assemblies.forEach(a => {
+    if (a.protocolId === P.id){
+      a.protocolId = fallback.id;
+      a.rows.forEach(r => { if (!r.manualFmol) r.fmol = null; });
+    }
+  });
+  save(); renderProtocols(); renderProtoPick();
+  if (A()) renderReaction();
+}
+
+/* ============================== views ============================== */
+const VIEWS = ["reaction","parts","protocols","data"];
+function go(v){
+  if (!VIEWS.includes(v)) v = "reaction";
+  S.view = v;
+  VIEWS.forEach(x => $("#view-"+x).classList.toggle("on", x === v));
+  document.querySelectorAll("nav.tabs a").forEach(a =>
+    a.setAttribute("aria-current", a.dataset.view === v ? "page" : "false"));
+  if (location.hash.slice(1) !== v){
+    try { history.replaceState(null, "", "#"+v); } catch (e) { /* some frames refuse it */ }
+  }
+  if (v === "parts") renderLib();
+  if (v === "protocols") renderProtocols();
+  if (v === "data") $("#jsonBox").value = snapshotText();
+}
+const snapshotText = () => JSON.stringify(
+  {parts:S.parts, protocols:S.protocols, assemblies:S.assemblies, activeId:S.activeId}, null, 1);
+
+/* ============================== wiring ============================== */
+function wire(){
+  document.querySelectorAll("nav.tabs a").forEach(a =>
+    a.addEventListener("click", e => { e.preventDefault(); go(a.dataset.view); }));
+  addEventListener("hashchange", () => go(location.hash.slice(1)));
+
+  $("#asmName").addEventListener("input", e => {
+    A().name = e.target.value || "Untitled"; renderAsmBar();
+    $("#railTitle").textContent = A().name;
+    clearTimeout(wire._t); wire._t = setTimeout(save, 400);
+  });
+  $("#nRx").addEventListener("input", e => {
+    A().nRx = num(e.target.value) || 1; renderAsmBar(); renderSummary(computeMix());
+    clearTimeout(wire._n); wire._n = setTimeout(save, 400);
+  });
+  $("#startAsm").addEventListener("click", openNewRx);
+  $("#pickCancel").addEventListener("click", () => { pickRow = null; $("#pickDlg").close(); });
+  $("#pickSearch").addEventListener("input", e => renderPickList(e.target.value));
+  $("#pickSearch").addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const first = $("#pickList .pick-item");
+    if (first) first.click();
+  });
+  $("#pickClear").addEventListener("click", () => {
+    if (pickTarget === "template" && A()){
+      Object.assign(A().template, {partId:"", name:"", conc:null});
+      pickTarget = "row";
+      $("#pickDlg").close();
+      renderPcr(); renderAsmBar(); save();
+      return;
+    }
+    if (pickRow){ pickRow.partId = ""; pickRow.bp = null; }
+    pickRow = null;
+    $("#pickDlg").close();
+    renderRows(); renderAsmBar(); save();
+  });
+  $("#dupAsm").addEventListener("click", () => {
+    const copy = JSON.parse(JSON.stringify(A()));
+    copy.id = uid("a"); copy.name = A().name + " (copy)";
+    S.assemblies.push(copy); S.activeId = copy.id; save(); renderReaction();
+  });
+  /* a scroll over a number field must scroll the page, not change the number */
+  addEventListener("wheel", e => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.type === "number" && document.activeElement === t) t.blur();
+  }, {passive:true, capture:true});
+
+  $("#resetFmol").addEventListener("click", () => {
+    A().rows.forEach(r => { r.fmol = null; r.manualFmol = false;
+                            r.ng = null; r.manualNg = false; });
+    renderRows(); save();
+  });
+  $("#addRow").addEventListener("click", () => {
+    const a = A();
+    if (protoOf(a).kind === "if" &&
+        a.rows.filter(r => r.role !== "backbone").length >= IF_MAX_INSERTS) return;
+    a.rows.push(blankRow()); renderRows(); save();
+  });
+  $("#clearRows").addEventListener("click", () => {
+    const a = A();
+    a.rows = protoOf(a).kind === "if"
+      ? [{...blankRow(), role:"backbone"}, blankRow()]
+      : [{...blankRow(), role:"backbone"}, blankRow(), blankRow()];
+    renderRows(); renderAsmBar(); save();
+  });
+  $("#calcBtn").addEventListener("click", () => openMix([A()]));
+  $("#calcAllBtn").addEventListener("click", () => openMix(S.assemblies.slice()));
+  $("#closeMix").addEventListener("click", () => $("#mixDlg").close());
+  $("#saveMix").addEventListener("click", saveMixFile);
+  $("#csvMix").addEventListener("click", saveMixCSV);
+  $("#copyMix").addEventListener("click", copyMixToClipboard);
+
+  ["libSearch","libSet","libMissing"].forEach(id => $("#"+id).addEventListener("input", renderLib));
+  $("#newPartBtn").addEventListener("click", () => openPartDlg(null));
+  $("#importPartsBtn").addEventListener("click", () => {
+    impParsed = null;
+    $("#impFile").value = "";
+    $("#impMsg").className = "";
+    $("#impMsg").textContent = "";
+    $("#impPreview").innerHTML = "";
+    $("#impUpdate").checked = false;
+    $("#impUpdateWrap").hidden = true;
+    $("#impGo").disabled = true;
+    $("#impGo").textContent = "Import";
+    /* the .xlsx reader comes from the web; offline, say so before a file is picked */
+    $("#impMsg").textContent = window.XLSX ? ""
+      : "No connection, so .xlsx cannot be read here. Save the sheet as CSV in Excel and import that.";
+    $("#impDlg").showModal();
+  });
+  $("#impFile").addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) handleImportFile(f);
+  });
+  $("#impUpdate").addEventListener("change", renderImportPreview);
+  $("#impTemplate").addEventListener("click", importTemplate);
+  $("#impCancel").addEventListener("click", () => { impParsed = null; $("#impDlg").close(); });
+  $("#impGo").addEventListener("click", applyImport);
+  $("#partCancel").addEventListener("click", () => { editingPart = null; $("#partDlg").close(); });
+  $("#pfDelete").addEventListener("click", deletePart);
+  $("#partForm").addEventListener("submit", () => {
+    const data = {
+      plasmid: $("#pfId").value.trim(),
+      name: $("#pfName").value.trim() || "Unnamed part",
+      type: $("#pfType").value.trim(),
+      set: $("#pfSet").value.trim() || "Lab stock",
+      bp: num($("#pfBp").value),
+      conc: num($("#pfConc").value)
+    };
+    if (editingPart) Object.assign(editingPart, data);
+    else S.parts.push(Object.assign({id:uid("u")}, data));
+    editingPart = null;
+    save(); renderLib(); renderReaction();
+  });
+
+  /* the new-protocol dialog edits this object directly, reagents included */
+  let newProto = null;
+  let ptComps = null;
+
+  const GG_STARTER = [
+    {name:"T4 DNA Ligase Buffer 10×", mode:"fraction", value:0.1},
+    {name:"T4 DNA Ligase", mode:"fraction", value:0.05},
+    {name:"BsaI-HFv2", mode:"fraction", value:0.05}];
+
+  const ptHint = () => {
+    if ($("#ptKind").value === "pcr"){
+      const s = num($("#ptPrimerStock").value) || 0, fi = num($("#ptPrimerFinal").value) || 0,
+            v = num($("#ptVol").value) || 0;
+      $("#ptFmolHint").textContent = s && fi
+        ? "Each primer will take " + f2(v * fi / s) + " µL of a " + f2(s) +
+          " µM stock. Every amount can still be retyped per reaction."
+        : "Give a primer stock and a final concentration to see the volume.";
+      return;
+    }
+    const r = num($("#ptRatio").value) || 0;
+    if ($("#ptKind").value === "if"){
+      $("#ptFmolHint").textContent = f2(num($("#ptTotalNg").value) || 0) +
+        " ng of DNA in all, split so each insert is " + f2(r) +
+        " × the backbone by moles. Every amount can still be retyped per reaction.";
+      return;
+    }
+    const b = num($("#ptBack").value) || 0;
+    $("#ptFmolHint").textContent = "Each insert will get " + f2(b * r) + " fmol (" +
+      f2(r) + " × " + b + " fmol of backbone). Every amount can still be retyped per reaction.";
+  };
+
+  const ptFinalMode = () => {
+    const perKb = $("#ptFinalMode").value === "perKb";
+    $("#ptFinalFixedWrap").hidden = perKb;
+    $("#ptFinalKbWrap").hidden = !perKb;
+  };
+  $("#ptFinalMode").addEventListener("change", ptFinalMode);
+
+  const ptTplMode = () => {
+    const m = $("#ptTemplateMode").value;
+    $("#ptTplNgWrap").hidden = m !== "mass";
+    $("#ptTplUlWrap").hidden = m !== "volume";
+  };
+
+  const drawPtComps = () => {
+    const box = $("#ptComps");
+    box.innerHTML = "";
+    ptComps = compEditor(newProto, () => {});
+    box.append(ptComps);
+  };
+
+  /* choosing one of the lab's polymerases loads its sheet: reagents, defaults, notes */
+  const applyPreset = () => {
+    const k = presetFor($("#ptEnzyme").value);
+    if (!k || $("#ptKind").value !== "pcr"){ $("#ptPreset").textContent = ""; return; }
+    newProto.volume = k.volume;
+    newProto.components = k.components.map(c => ({...c}));
+    $("#ptVol").value = k.volume;
+    $("#ptPrimerFinal").value = k.primerFinal;
+    $("#ptPrimerStock").value = k.primerStock;
+    $("#ptTemplateMode").value = k.templateMode;
+    $("#ptTemplateNg").value = k.templateNg;
+    $("#ptTemplateUL").value = k.templateUL;
+    $("#ptExtMin").value = k.extSecMinPerKb;
+    $("#ptExtMax").value = k.extSecMaxPerKb;
+    $("#ptExtTemp").value = k.extTemp;
+    $("#ptFinalMode").value = k.finalExtMode;
+    $("#ptFinalMin").value = k.finalExtMinMin ?? "";
+    $("#ptFinalMax").value = k.finalExtMaxMin ?? "";
+    $("#ptFinalPerKb").value = k.finalExtSecPerKb ?? "";
+    ptFinalMode();
+    ptTplMode();
+    $("#ptNotes").value = k.notes;
+    if (!$("#ptName").value.trim())
+      $("#ptName").value = freeProtoName($("#ptEnzyme").value.trim() + ", " + k.volume + " µL");
+    $("#ptPreset").textContent = "Loaded the standard " + $("#ptEnzyme").value.trim() +
+      " reaction and its notes. Change anything you like.";
+    drawPtComps(); ptHint();
+  };
+
+  const ptKindSwitch = () => {
+    const kind = $("#ptKind").value;
+    const pcr = kind === "pcr", inf = kind === "if";
+    $("#ptGgFields").hidden = pcr;
+    $("#ptPcrFields").hidden = !pcr;
+    $("#ptBackWrap").hidden = inf;
+    $("#ptTotalWrap").hidden = !inf;
+    $("#ptEnzyme").placeholder = pcr ? "Phusion High-Fidelity, NZYTaq II, NZYLong…"
+      : inf ? "In-Fusion Snap Assembly" : "BsaI-HFv2";
+    $("#ptName").placeholder = pcr ? "Phusion HF, 25 µL"
+      : inf ? "In-Fusion Snap Assembly, 10 µL" : "NEB Golden Gate, 20 µL (BsaI-HFv2)";
+    if (pcr && !presetFor($("#ptEnzyme").value)){
+      newProto.components = [];
+      $("#ptPreset").textContent = "Pick one of the three polymerases to load its standard reaction, " +
+        "or type any other enzyme and set the reagents yourself.";
+      drawPtComps();
+    }
+    if (!pcr){
+      /* In-Fusion starts from its master mix, Golden Gate from buffer + ligase + enzyme */
+      newProto.components = inf
+        ? [{name:"5× In-Fusion Snap Assembly Master Mix", mode:"fraction", value:0.2}]
+        : GG_STARTER.map(c => ({...c}));
+      newProto.volume = num($("#ptVol").value) || 10;
+      $("#ptPreset").textContent = "";
+      drawPtComps();
+    }
+    ptHint();
+  };
+
+  $("#newProtoBtn").addEventListener("click", () => {
+    $("#protoForm").reset();
+    $("#ptKind").value = DIVISIONS.some(d => d[0] === openDivision) ? openDivision : "gg";
+    $("#ptVol").value = 10; $("#ptBack").value = 20; $("#ptRatio").value = 2;
+    $("#ptTotalNg").value = 200;
+    $("#ptPrimerFinal").value = 0.5; $("#ptPrimerStock").value = 10;
+    $("#ptTemplateMode").value = "mass"; $("#ptTemplateNg").value = 5; $("#ptTemplateUL").value = 1;
+    $("#ptExtMin").value = 15; $("#ptExtMax").value = 30; $("#ptExtTemp").value = 72;
+    $("#ptFinalMode").value = "fixed";
+    $("#ptFinalMin").value = 5; $("#ptFinalMax").value = 10; $("#ptFinalPerKb").value = 90;
+    ptFinalMode();
+    ptTplMode();
+    $("#ptErr").textContent = ""; $("#ptPreset").textContent = "";
+    newProto = { volume:10, components: GG_STARTER.map(c => ({...c})) };
+    drawPtComps();
+    ptKindSwitch();
+    $("#protoDlg").showModal();
+  });
+  $("#ptVol").addEventListener("input", () => {
+    newProto.volume = num($("#ptVol").value) || 0;
+    if (ptComps) ptComps.refresh();
+    ptHint();
+  });
+  $("#ptKind").addEventListener("change", ptKindSwitch);
+  $("#ptTemplateMode").addEventListener("change", ptTplMode);
+  $("#ptEnzyme").addEventListener("change", applyPreset);
+  ["ptBack","ptRatio","ptPrimerFinal","ptPrimerStock","ptTotalNg"].forEach(id =>
+    $("#"+id).addEventListener("input", ptHint));
+  $("#protoCancel").addEventListener("click", () => { newProto = null; $("#protoDlg").close(); });
+  $("#protoForm").addEventListener("submit", e => {
+    const name = $("#ptName").value.trim();
+    if (protoNameTaken(name, null)){
+      e.preventDefault();
+      $("#ptErr").textContent = "There is already a protocol called " + name +
+        ". Protocol names must differ.";
+      return;
+    }
+    const kind = $("#ptKind").value;
+    const pcr = kind === "pcr";
+    const P = {
+      id: uid("p"),
+      kind,
+      name: name || freeProtoName(pcr ? "New PCR" : kind === "if" ? "New In-Fusion" : "New protocol"),
+      enzyme: $("#ptEnzyme").value.trim(),
+      volume: num($("#ptVol").value) || 10,
+      components: (newProto.components || []).map(c => ({...c})),
+      notes: $("#ptNotes").value.trim()
+    };
+    if (pcr){
+      P.primerFinal = num($("#ptPrimerFinal").value) ?? 0.5;
+      P.primerStock = num($("#ptPrimerStock").value) ?? 10;
+      P.templateMode = $("#ptTemplateMode").value;
+      P.templateNg = num($("#ptTemplateNg").value) ?? 5;
+      P.templateUL = num($("#ptTemplateUL").value) ?? 1;
+      P.extSecMinPerKb = num($("#ptExtMin").value);
+      P.extSecMaxPerKb = num($("#ptExtMax").value) ?? num($("#ptExtMin").value);
+      P.extTemp = num($("#ptExtTemp").value);
+      P.finalExtMode = $("#ptFinalMode").value;
+      P.finalExtMinMin = num($("#ptFinalMin").value);
+      P.finalExtMaxMin = num($("#ptFinalMax").value);
+      P.finalExtSecPerKb = num($("#ptFinalPerKb").value);
+    } else if (kind === "if"){
+      P.totalNg = num($("#ptTotalNg").value) ?? 150;
+      P.ratio = num($("#ptRatio").value) ?? 2;
+    } else {
+      P.backboneFmol = num($("#ptBack").value) ?? 20;
+      P.ratio = num($("#ptRatio").value) ?? 2;
+    }
+    S.protocols.push(P);
+    newProto = null;
+    openDivision = P.kind;
+    save(); renderProtocols(); renderProtoPick();
+  });
+
+  /* ---- divisions and the new-reaction dialog ---- */
+  $("#divBack").addEventListener("click", () => {
+    editingProtoId = null; protoDraft = null; openDivision = null; renderProtocols();
+  });
+  $("#nrProto").addEventListener("change", nrHint);
+  $("#nrCancel").addEventListener("click", () => $("#newRxDlg").close());
+  $("#newRxForm").addEventListener("submit", () => {
+    addAssembly($("#nrProto").value, $("#nrName").value.trim() || freeRxName());
+  });
+
+  /* ---- PCR sheet ---- */
+  $("#tplPick").addEventListener("click", openTemplatePicker);
+  $("#tplName").addEventListener("input", e => {
+    const t = A().template; t.name = e.target.value; t.partId = "";
+    renderAsmBar(); livePcr();
+  });
+  $("#tplConc").addEventListener("input", e => { A().template.conc = num(e.target.value); livePcr(); });
+  $("#tplNg").addEventListener("input", e => { A().template.ng = num(e.target.value); livePcr(); });
+  $("#tplUlIn").addEventListener("input", e => { A().template.uL = num(e.target.value); livePcr(); });
+  $("#ampBp").addEventListener("input", e => {
+    A().ampliconBp = num(e.target.value);
+    showExtension();
+    clearTimeout(wire._a); wire._a = setTimeout(save, 400);
+  });
+  $("#tplMode").addEventListener("change", e => {
+    A().template.mode = e.target.value;
+    renderPcr(); renderAsmBar(); save();
+  });
+  $("#addPrimer").addEventListener("click", () => {
+    A().primers.push(blankPrimer("Primer " + (A().primers.length + 1)));
+    renderPcr(); save();
+  });
+  $("#resetPrimers").addEventListener("click", () => {
+    const a = A();
+    a.primers.forEach(p => { p.stock = null; p.final = null; });
+    a.template.ng = null;
+    renderPcr(); save();
+  });
+
+  $("#spNew").addEventListener("change", () => { $("#spNameWrap").hidden = !$("#spNew").checked; });
+  $("#spUpdate").addEventListener("change", () => { $("#spNameWrap").hidden = $("#spUpdate").checked; });
+  $("#spCancel").addEventListener("click", () => $("#saveProtoDlg").close());
+  $("#spDiscard").addEventListener("click", () => {
+    editingProtoId = null; protoDraft = null; savingProto = null;
+    $("#saveProtoDlg").close();
+    renderProtocols();
+  });
+  $("#saveProtoForm").addEventListener("submit", e => {
+    if (!finishSaveProto()) e.preventDefault();
+  });
+  $("#dpCancel").addEventListener("click", () => { deletingProto = null; $("#delProtoDlg").close(); });
+  $("#dpGo").addEventListener("click", confirmDeleteProto);
+
+  $("#exportBtn").addEventListener("click", async () => {
+    const txt = snapshotText();
+    $("#jsonBox").value = txt;
+    try { await navigator.clipboard.writeText(txt); $("#dataMsg").textContent = "Copied to the clipboard."; }
+    catch (e) { $("#dataMsg").textContent = "Copy blocked. Select the text above and copy it by hand."; }
+  });
+  $("#saveJsonBtn").addEventListener("click", async () => {
+    try {
+      await saveFile("Cloning_library_" + today() + ".json", snapshotText());
+      $("#dataMsg").textContent = "Saved.";
+    } catch (err) {
+      $("#dataMsg").textContent = err && err.code === "declined"
+        ? "Save cancelled." : "Could not save the file. Copy the text instead.";
+    }
+  });
+  $("#importBtn").addEventListener("click", () => {
+    try {
+      const d = JSON.parse($("#jsonBox").value);
+      if (!Array.isArray(d.parts) || !Array.isArray(d.protocols)) throw new Error("needs parts and protocols");
+      adopt(d);
+      save(); renderReaction(); renderLib(); renderProtocols();
+      $("#dataMsg").textContent = "Loaded " + S.parts.length + " parts, " +
+        S.protocols.length + " protocols and " + S.assemblies.length + " assemblies.";
+    } catch (e) {
+      $("#dataMsg").textContent = "That text is not a library export: " + e.message;
+    }
+  });
+  $("#restoreProtoBtn").addEventListener("click", restoreAndReport);
+  $("#resetBtn").addEventListener("click", () => {
+    S = defaultState(); save(); renderReaction(); renderLib(); renderProtocols();
+    $("#dataMsg").textContent = "Back to the built-in YTK library and the two NEB protocols.";
+  });
+
+  addEventListener("claude:export", e => {
+    if (!A()) return;
+    const m = computeMix();
+    e.detail.setRows("#partsTable", m.dna.map(d => ({
+      Assembly: m.asm.name, Part: d.full, Role: d.role, "Length (bp)": d.bp ?? "",
+      "fmol": d.fmol ?? "", "Stock (ng/uL)": d.conc ?? "",
+      "DNA (ng)": d.ng === null ? "" : f2(d.ng), "Volume (uL)": d.uL === null ? "" : f2(d.uL)
+    })));
+  });
+}
+
+/* ============================== boot ============================== */
+function start(restored){
+  S = defaultState();
+  load();
+  if (restored && restored.parts && restored.protocols) adopt(restored);
+  wire();
+  renderReaction();
+  go(S.view || location.hash.slice(1) || "reaction");
+  save();
+  /* a host that offers its own file picker is used when there is one; without it
+     saveFile falls back to the browser, so every save button stays available */
+  window.claude?.use?.("downloads").then(d => { downloads = d; }).catch(() => {});
+
+  /* Served from a web address, keep a copy of the app in the browser so it opens
+     with no connection. From a file:// copy there is nothing to register, and a
+     host that forbids it just refuses: either way the page carries on. */
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http"))
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d && d.parts ? d : null));
+else start(null);
+</script>
+</body>
+</html>

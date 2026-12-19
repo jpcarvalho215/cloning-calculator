@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Cloning reaction calculator">
+  <rect width="512" height="512" rx="104" fill="#0b6f5e"/>
+  <g fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="256" cy="256" r="146" stroke-opacity="0.95"/>
+    <path d="M152 204h86l32 52-32 52h-86"/>
+    <path d="M360 204h-46l-30 52 30 52h46" stroke-opacity="0.6"/>
+  </g>
+</svg>
