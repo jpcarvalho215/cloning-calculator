@@ -776,57 +776,49 @@ dialog::backdrop{background:rgba(10,18,14,.5)}
 const MW_BP = 615.96;              // g/mol per base pair, as in the lab workbook
 const STORE_KEY = "ggcalc.v1";
 
-/* YTK / MoClo: [plasmid number, name, part type, bp or null] */
+/* YTK / MoClo: [plasmid number, name, part type, bp]
+
+   Every length but pYTK001's is the LOCUS length of the lab's own GenBank file
+   for that plasmid, checked base by base against the sequence in the same file.
+   pYTK001 (2676 bp) comes from the lab workbook: there is no .gb for it. */
 const YTK = [
 ["001","Entry Vector","entry vector",2676],["002","ConLS","1",1856],["003","ConL1","1",1856],
 ["004","ConL2","1",1856],["005","ConL3","1",1856],["006","ConL4","1",1856],["007","ConL5","1",1856],
-["008","ConLS'","1",1835],["009","pTDH3","2",null],["010","pCCW12","2",null],["011","pPGK1","2",null],
-["012","pHHF2","2",null],["013","pTEF1","2",2371],["014","pTEF2","2",null],["015","pHHF1","2",null],
-["016","pHTB2","2",null],["017","pRPL18B","2",null],["018","pALD6","2",null],["019","pPAB1","2",null],
-["020","pRET2","2",null],["021","pRNR1","2",null],["022","pSAC6","2",null],["023","pRNR2","2",null],
-["024","pPOP6","2",null],["025","pRAD27","2",null],["026","pPSP2","2",null],["027","pREV1","2",null],
-["028","pMFA1","2",null],["029","pMFα2","2",null],["030","pGAL1","2",null],["031","pCUP1","2",null],
-["032","mTurquoise2","3",null],["033","Venus","3",2379],["034","mRuby2","3",2376],
-["035","I-SceI (ORF)","3",null],["036","Cas9","3",null],["037","mTurquoise2","3a",null],
-["038","Venus","3a",null],["039","mRuby2","3a",null],["040","3XFLAG-6XHis","3a",null],
-["041","Ubi-M","3a",null],["042","Ubi-Y","3a",null],["043","Ubi-R","3a",null],
-["044","mTurquoise2","3b",null],["045","Venus","3b",null],["046","mRuby2","3b",null],
-["047","GFP dropout","234r",2684],["048","Spacer","234",null],["049","I-SceI recognition site","234",null],
-["050","sgRNA Dropout","234",3108],["051","tENO1","4",null],["052","tSSA1","4",null],
-["053","tADH1","4",1900],["054","tPGK1","4",1900],["055","tENO2","4",null],["056","tTDH1","4",null],
-["057","mTurquoise2","4a",null],["058","Venus","4a",null],["059","mRuby2","4a",null],
-["060","3XFLAG-6XHis","4a",null],["061","tENO1","4b",null],["062","tSSA1","4b",null],
-["063","tADH1","4b",null],["064","tPGK1","4b",null],["065","tENO2","4b",null],["066","tTDH1","4b",null],
-["067","ConR1","5",1835],["068","ConR2","5",null],["069","ConR3","5",null],["070","ConR4","5",null],
-["071","ConR5","5",null],["072","ConRE","5",null],["073","ConRE'","5",null],
-["074","URA3","6",null],["075","LEU2","6",null],["076","HIS3","6",null],["077","KanamycinR","6",null],
-["078","NourseothricinR","6",null],["079","HygromycinR","6",null],["080","ZeocinR","6",null],
-["081","CEN6/ARS4","7",null],["082","2micron","7",null],["083","AmpR-ColE1","8",null],
-["084","KanR-ColE1","8",2694],["085","SpecR-ColE1","8",null],["086","URA3 3' Homology","7",2186],
-["087","LEU2 3' Homology","7",null],["088","HO 3' Homology","7",null],["089","AmpR-ColE1","8a",null],
-["090","KanR-ColE1","8a",2694],["091","SpecR-ColE1","8a",null],["092","URA3 5' Homology","8b",2186],
-["093","LEU2 5' Homology","8b",null],["094","HO 5' Homology","8b",null],
-["095","AmpR-ColE1","678",null],["096","Pre-Assembled URA3 Integration Vector","cassette",null]
+["008","ConLS'","1",1835],["009","pTDH3","2",2351],["010","pCCW12","2",2371],["011","pPGK1","2",2371],
+["012","pHHF2","2",2347],["013","pTEF1","2",2371],["014","pTEF2","2",2371],["015","pHHF1","2",2371],
+["016","pHTB2","2",2370],["017","pRPL18B","2",2371],["018","pALD6","2",2371],["019","pPAB1","2",2371],
+["020","pRET2","2",2371],["021","pRNR1","2",2371],["022","pSAC6","2",2371],["023","pRNR2","2",2371],
+["024","pPOP6","2",2371],["025","pRAD27","2",2365],["026","pPSP2","2",2371],["027","pREV1","2",2371],
+["028","pMFA1","2",2371],["029","pMFα2","2",2421],["030","pGAL1","2",2204],["031","pCUP1","2",1977],
+["032","mTurquoise2","3",2382],["033","Venus","3",2379],["034","mRuby2","3",2376],
+["035","I-SceI (ORF)","3",2373],["036","Cas9","3",5829],["037","mTurquoise2","3a",2382],
+["038","Venus","3a",2379],["039","mRuby2","3a",2376],["040","3XFLAG-6XHis","3a",1761],
+["041","Ubi-M","3a",2013],["042","Ubi-Y","3a",2013],["043","Ubi-R","3a",2013],
+["044","mTurquoise2","3b",2382],["045","Venus","3b",2379],["046","mRuby2","3b",2376],
+["047","GFP dropout","234r",2684],["048","Spacer","234",1703],["049","I-SceI recognition site","234",1684],
+["050","sgRNA Dropout","234",3108],["051","tENO1","4",1900],["052","tSSA1","4",1900],
+["053","tADH1","4",1900],["054","tPGK1","4",1900],["055","tENO2","4",1900],["056","tTDH1","4",1899],
+["057","mTurquoise2","4a",2389],["058","Venus","4a",2386],["059","mRuby2","4a",2383],
+["060","3XFLAG-6XHis","4a",1768],["061","tENO1","4b",1891],["062","tSSA1","4b",1891],
+["063","tADH1","4b",1891],["064","tPGK1","4b",1891],["065","tENO2","4b",1891],["066","tTDH1","4b",1890],
+["067","ConR1","5",1835],["068","ConR2","5",1835],["069","ConR3","5",1835],["070","ConR4","5",1835],
+["071","ConR5","5",1835],["072","ConRE","5",1835],["073","ConRE'","5",1856],
+["074","URA3","6",2725],["075","LEU2","6",3583],["076","HIS3","6",2776],["077","KanamycinR","6",3061],
+["078","NourseothricinR","6",2824],["079","HygromycinR","6",3280],["080","ZeocinR","6",2626],
+["081","CEN6/ARS4","7",2174],["082","2micron","7",2667],["083","AmpR-ColE1","8",2789],
+["084","KanR-ColE1","8",2694],["085","SpecR-ColE1","8",2848],["086","URA3 3' Homology","7",2186],
+["087","LEU2 3' Homology","7",2176],["088","HO 3' Homology","7",2186],["089","AmpR-ColE1","8a",2789],
+["090","KanR-ColE1","8a",2694],["091","SpecR-ColE1","8a",2848],["092","URA3 5' Homology","8b",2186],
+["093","LEU2 5' Homology","8b",2186],["094","HO 5' Homology","8b",2186],
+["095","AmpR-ColE1","678",2906],["096","Pre-Assembled URA3 Integration Vector","cassette",5283]
 ];
 
-/* Vector set Ag: [name, part type, bp or null] */
-const AG = [
-["Va_Empty","level 2 gfp dropout",6791],["Ia_Empty","level 2 gfp dropout",6759],
-["IVa_Empty","level 2 gfp dropout",6402],["KanMX_loxP","level 1 / part 6",3241],
-["Homol arm UP/Left Ia","level 1 / part 7",null],["Homol arm DOWN/Right Ia","level 1 / part 8b",null],
-["Homol arm UP/Left IIIa","level 1 / part 7",2466],["Homol arm DOWN/Right IIIa","level 1 / part 8b",2467],
-["Homol arm UP/Left IVa","level 1 / part 7",2494],["Homol arm DOWN/Right IVa","level 1 / part 8b",2481],
-["Homol arm UP/Left IVb","level 1 / part 7",2580],["Homol arm DOWN/Right IVb","level 1 / part 8b",2594],
-["Homol arm UP/Left Va","level 1 / part 7",null],["Homol arm DOWN/Right Va","level 1 / part 8b",null]
-];
-
+/* The built-in library is the YTK / MoClo set only. Anything else a lab keeps —
+   other vector sets, its own constructs — is added in the Parts library tab or
+   imported there, and lives in that browser's own copy. */
 function defaultParts(){
-  const out = [];
-  YTK.forEach(([n,name,type,bp]) => out.push({
+  return YTK.map(([n,name,type,bp]) => ({
     id:"ytk"+n, plasmid:"pYTK"+n, name, type, set:"YTK / MoClo", bp, conc:null }));
-  AG.forEach(([name,type,bp],i) => out.push({
-    id:"ag"+i, plasmid:"", name, type, set:"Vector set Ag", bp, conc:null }));
-  return out;
 }
 
 /* The three polymerases the lab keeps, straight from the manufacturers' sheets.
@@ -2379,7 +2371,7 @@ function applyImport(){
 async function importTemplate(){
   const rows = [IMPORT_COLS,
     ["pYTK097","pGAL7 promoter","2","Lab stock",2410,58.2],
-    ["","Homol arm UP/Left Va","level 1 / part 7","Vector set Ag",2512,""]];
+    ["B632","Homol arm UP/Left Va","8b","ESSEntial Vector Set",2672,""]];
   const btn = $("#impTemplate");
   try {
     if (window.XLSX){
@@ -3285,7 +3277,8 @@ function wire(){
   $("#restoreProtoBtn").addEventListener("click", restoreAndReport);
   $("#resetBtn").addEventListener("click", () => {
     S = defaultState(); save(); renderReaction(); renderLib(); renderProtocols();
-    $("#dataMsg").textContent = "Back to the built-in YTK library and the two NEB protocols.";
+    $("#dataMsg").textContent = "Back to the built-in YTK / MoClo library and the six built-in protocols. " +
+      "Any parts you added yourself are gone with it.";
   });
 
   addEventListener("claude:export", e => {
