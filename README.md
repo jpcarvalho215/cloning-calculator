@@ -45,8 +45,8 @@ free-text notes. Six come built in:
 | NEB Golden Gate, 10 µL (BsaI-HFv2) | Golden Gate |
 | NEB Golden Gate, 5 µL (BsmBI-v2) | Golden Gate |
 | Phusion HF, 50 µL | PCR |
-| NZYTaq II, 50 µL | PCR |
-| NZYLong, 50 µL | PCR |
+| NZYTaq II 2× Green MM | PCR |
+| NZYLong 2× Green MM, 10 µL colony | PCR |
 | In-Fusion Snap Assembly, 10 µL | In-Fusion |
 
 Edit any of them, or make your own. Editing a built-in one asks whether to overwrite it or save
@@ -78,12 +78,15 @@ and it only overwrites if you tick the box.
 
 Your library lives in one browser. This tab is how it moves.
 
-- **Copy everything** / **Save as .json file** — a snapshot of parts, protocols and open reactions.
-- **Load from pasted text** — paste a snapshot in to replace what is there.
+- **Save as .json file** — a snapshot of parts, protocols and open reactions.
+- **Drag that file onto the drop zone**, or choose it, then **Load this file** — it replaces what
+  is in this browser. Nothing changes if the file is not a library; the message says so.
+- **Copy everything**, and the collapsed **Or paste the text instead**, do the same job through
+  the clipboard when passing a library through a chat or an email is easier than a file.
 - **Reset to defaults** — back to the built-in library; anything you added is lost.
 
-Open this tab *before* pasting: the box refills itself with your current library whenever you
-switch to it, so text pasted beforehand gets overwritten.
+A spreadsheet of parts is a different thing and goes to **Parts library ▸ Import from a file**:
+that one merges into the library instead of replacing it.
 
 ---
 

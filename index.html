@@ -92,6 +92,19 @@ main{max-width:1180px;margin:0 auto;padding:20px 16px 72px}
 .card + .div-grid, .card + #protoList{margin-top:16px}
 /* a number typed in a table lines up with its right-aligned heading */
 td.n .tbl-in{text-align:right}
+/* drop a library file straight onto the Backup tab */
+#dropZone{border:2px dashed var(--line);border-radius:10px;padding:22px 18px;text-align:center;
+  transition:border-color .15s, background .15s}
+#dropZone.over{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 7%, transparent)}
+.dz-main{margin:0;font-weight:600}
+.dz-sub{margin:6px 0 0;font-size:13px;color:var(--ink-soft)}
+.dz-file{margin:12px 0 0;font-size:13px;font-family:var(--mono);color:var(--accent)}
+#loadFileBtn{margin-top:10px}
+.linkish{background:none;border:0;padding:0;font:inherit;color:var(--accent);
+  text-decoration:underline;cursor:pointer}
+#pasteWrap summary{cursor:pointer;font-size:13px;color:var(--ink-soft)}
+#pasteWrap[open] summary{margin-bottom:4px}
+
 /* protocol notes: one line per idea, read at the bench */
 .notes-block{margin:10px 0 0;max-width:72ch}
 .notes-list{margin:0 0 10px;padding:0;list-style:none}
@@ -523,19 +536,34 @@ dialog::backdrop{background:rgba(10,18,14,.5)}
     <div class="card">
       <div class="card-h">
         <h2 id="h-data">Backup and sharing</h2>
-        <p class="sub">Parts, protocols and reactions are saved in this browser only. Copy the text below to move them.
+        <p class="sub">Parts, protocols and reactions are saved in this browser only. Save a file to move them to
+          another machine, and drop that file here to bring them back.
           Restoring the built-in protocols adds back any that are missing and changes nothing else.</p>
       </div>
       <div class="card-b" style="display:grid;gap:12px">
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="primary" id="exportBtn">Copy everything</button>
           <button type="button" id="saveJsonBtn">Save as .json file</button>
-          <button type="button" id="importBtn">Load from pasted text</button>
           <button type="button" id="restoreProtoBtn">Restore the built-in protocols</button>
           <button type="button" class="danger" id="resetBtn">Reset to defaults</button>
         </div>
-        <label class="f"><span>Library JSON</span>
-          <textarea id="jsonBox" rows="12" spellcheck="false" style="font-family:var(--mono);font-size:.82rem"></textarea></label>
+
+        <!-- drop a saved library straight in, no clipboard -->
+        <div id="dropZone">
+          <p class="dz-main">Drag a saved <span class="num">.json</span> library here</p>
+          <p class="dz-sub">or <button type="button" class="linkish" id="pickFileBtn">choose a file</button> —
+            it replaces the parts, protocols and reactions in this browser.</p>
+          <input type="file" id="libFile" accept=".json,application/json" hidden>
+          <p class="dz-file" id="dropName" hidden></p>
+          <button type="button" class="primary" id="loadFileBtn" hidden>Load this file</button>
+        </div>
+
+        <details id="pasteWrap">
+          <summary>Or paste the text instead</summary>
+          <label class="f" style="margin-top:10px"><span>Library JSON</span>
+            <textarea id="jsonBox" rows="12" spellcheck="false" style="font-family:var(--mono);font-size:.82rem"></textarea></label>
+          <button type="button" id="importBtn" style="margin-top:10px">Load from pasted text</button>
+        </details>
         <p class="note" id="dataMsg" style="margin:0"></p>
         <p class="note" style="margin:0;border-top:1px solid var(--line);padding-top:12px">
           This whole app is the single file you are reading. Save the page (Ctrl+S) or pass the file on,
@@ -844,42 +872,45 @@ const ENZYME_PRESETS = {
 "Extension 15 s/kb for plasmid, 30 s/kb for genomic. Two-step (no separate annealing, 72 °C) when both primer Tm ≥ 69 °C.\n" +
 "Enzyme 0.5–2 U per 50 µL, never above 2 U. Blunt-ended products." },
 
+  /* the two NZY master mixes as the lab runs them: one premixed reagent at half
+     the reaction volume, 10 µL colony PCR */
   "NZYTaq II": {
-    volume:50, primerFinal:0.25, primerStock:10,
-    templateMode:"volume", templateNg:20, templateUL:1,
+    volume:10, primerFinal:0.5, primerStock:10,
+    templateMode:"colony", templateNg:20, templateUL:1,
     extSecMinPerKb:15, extSecMaxPerKb:30, extTemp:72,
     finalExtMode:"fixed", finalExtMinMin:5, finalExtMaxMin:10,
     components:[
-      {name:"Reaction buffer 10×", mode:"fraction", value:0.1},
-      {name:"MgCl₂, 50 mM", mode:"fraction", value:0.05},
-      {name:"dNTPs, 10 mM each", mode:"fraction", value:0.04},
-      {name:"NZYTaq II (5 U/µL)", mode:"fraction", value:0.01}],
+      {name:"NZYTaq II 2× Green MM", mode:"fraction", value:0.5}],
     notes:
-"MgCl₂ 2.5 mM final (1.5–4.0 mM). Against non-specific bands, change it in 0.5 mM steps.\n" +
-"dNTPs 0.4 mM (0.25–0.5 mM). Primers 0.25 µM each (0.1–0.5 µM).\n" +
-"Template 10–500 ng genomic, 1–20 ng for less complex DNA; as little as 5 pg can work. cDNA mix ≤ 10% of the reaction.\n" +
-"Enzyme 0.25–1 µL of 5 U/µL per 50 µL. Add water first, the rest in order, on ice.\n" +
+"One reagent: the 2× master mix at half the reaction volume. Buffer, dNTPs and MgCl₂ are already in it.\n" +
+"MgCl₂ 2.5 mM final, not supplied separately. Against low yield, titrate 2.5–4 mM in 0.5 mM steps.\n" +
+"Primers 0.25 µM each (0.1–0.5 µM). Template 5 pg–0.5 µg: 10–500 ng genomic, 1–20 ng plasmid. cDNA mix ≤ 10% of the reaction.\n" +
+"Set up on ice, water first, then the rest in order. Pulse-spin before cycling.\n" +
 "Cycling: 95 °C 3 min; then 25–35 × (94 °C 30 s / Ta 30 s / 72 °C 15–30 s per kb); 72 °C 5–10 min.\n" +
 "Ta is usually Tm − 5 °C. Above 3 kb: 20 s denaturation and 30–60 s/kb extension.\n" +
-"Amplifies up to about 6 kb. Products carry an A-overhang, ready for TA cloning. Gels at 0.7–1.2%." },
+"Amplifies up to about 6 kb. No 3'→5' exonuclease. A-overhang products, ready for TA cloning.\n" +
+"Blue and yellow dyes: load straight onto the gel, but purify before any fluorescence or absorbance reading. Gels at 0.7–1.2%.\n" +
+"Enzyme 0.2 U/µL in the mix. Stable at 4 °C or room temperature for 4 weeks." },
 
   "NZYLong": {
-    volume:50, primerFinal:0.35, primerStock:10,
-    templateMode:"volume", templateNg:100, templateUL:1,
+    volume:10, primerFinal:0.5, primerStock:10,
+    templateMode:"colony", templateNg:100, templateUL:1,
     extSecMinPerKb:60, extSecMaxPerKb:60, extTemp:68,
     finalExtMode:"perKb", finalExtSecPerKb:90,
     components:[
-      {name:"Reaction buffer 10×", mode:"fraction", value:0.1},
-      {name:"dNTPs, 10 mM each", mode:"fraction", value:0.03},
-      {name:"NZYLong (5 U/µL)", mode:"fraction", value:0.02}],
+      {name:"NZYLong 2× Green MM", mode:"fraction", value:0.5}],
     notes:
-"For long amplicons, 20 kb and beyond. The 10× buffer already supplies 2 mM Mg²⁺ — no separate MgCl₂.\n" +
-"dNTPs 0.3 mM (0.2–0.5 mM); use fresh aliquots. Primers 0.35 µM each (0.25–0.5 µM).\n" +
-"Enzyme 1 µL of 5 U/µL per 50 µL.\n" +
-"Template 50–500 ng genomic, 10–50 ng for less complex DNA, and it must be high-quality, un-degraded DNA.\n" +
-"Add water first and the DNA last, then stop pipetting the mix. Above 15 kb, do not pipette it at all.\n" +
+"For long targets, 20 kb and beyond. One reagent: the 2× master mix at half the reaction volume.\n" +
+"MgCl₂ 2.5 mM final, already in the mix. Against low yield, titrate 2.5–4 mM in 0.5 mM steps.\n" +
+"Primers 0.35 µM each (0.25–0.5 µM). Template 5 ng–0.5 µg: 50–500 ng genomic, 10–50 ng plasmid. cDNA mix ≤ 10% of the reaction.\n" +
+"Template must be intact: a 20 kb product will not come from gDNA averaging 5 kb, whatever you load.\n" +
+"Water first, DNA last, then stop pipetting the mix.\n" +
 "Cycling: 94 °C 2 min; then 25–35 × (94 °C 20 s / Ta 30 s / 68 °C 1 min per kb); final 68 °C 1.5 min per kb.\n" +
-"Ta is usually Tm − 5 °C; annealing and extension can be one step when primer Tm ≥ 70 °C. Gels at 0.6–0.8%." }
+"Ta is usually Tm − 5 °C. One step for annealing and extension at 68 °C when both primer Tm ≥ 70 °C.\n" +
+"Mostly A-overhang with some blunt ends; TA cloning works. Gels at 0.6–0.8%.\n" +
+"Blue and yellow dyes: blue runs with 3–5 kb, yellow ahead of the primers. Purify before any fluorescence or absorbance reading.\n" +
+"Primers 18–35 bases, 45–60% GC, at least two C or G at the 3' end; avoid freeze-thawed primer stocks.\n" +
+"Stable at 4 °C or room temperature for 1 week only, against 4 weeks for NZYTaq II." }
 };
 
 const presetFor = name => ENZYME_PRESETS[Object.keys(ENZYME_PRESETS).find(k =>
@@ -914,8 +945,8 @@ function defaultProtocols(){
         {name:"BsmBI-v2", mode:"fraction", value:0.05}],
       notes:"Half-volume reaction for routine level-1 assemblies." },
     pcrProtocol("phu50", "Phusion HF, 50 µL", "Phusion High-Fidelity"),
-    pcrProtocol("taq50", "NZYTaq II, 50 µL", "NZYTaq II"),
-    pcrProtocol("long50", "NZYLong, 50 µL", "NZYLong"),
+    pcrProtocol("taq50", "NZYTaq II 2× Green MM", "NZYTaq II"),
+    pcrProtocol("long50", "NZYLong 2× Green MM, 10 µL colony", "NZYLong"),
     IF_STARTER()
   ];
 }
@@ -2896,6 +2927,33 @@ function go(v){
 const snapshotText = () => JSON.stringify(
   {parts:S.parts, protocols:S.protocols, assemblies:S.assemblies, activeId:S.activeId}, null, 1);
 
+/* Take a saved library, from a dropped file or from the pasted box, and make it
+   this browser's. `what` only names the source in the message. */
+function loadLibraryText(txt, what){
+  let d;
+  try { d = JSON.parse(txt); }
+  catch (e) {
+    $("#dataMsg").textContent = (what || "That text") + " is not a library export. " +
+      "It has to be a .json saved from this tab — a spreadsheet of parts goes in " +
+      "Parts library ▸ Import from a file instead.";
+    return false;
+  }
+  try {
+    if (!Array.isArray(d.parts) || !Array.isArray(d.protocols))
+      throw new Error("a library export carries both parts and protocols; this one does not");
+    adopt(d);
+    save(); renderReaction(); renderLib(); renderProtocols();
+    if (S.view === "data") $("#jsonBox").value = snapshotText();
+    $("#dataMsg").textContent = "Loaded " + S.parts.length + " parts, " +
+      S.protocols.length + " protocols and " + S.assemblies.length + " assemblies.";
+    return true;
+  } catch (e) {
+    $("#dataMsg").textContent = "Could not load " + (what || "that text") + ": " + e.message +
+      ". Nothing in this browser was changed.";
+    return false;
+  }
+}
+
 /* ============================== wiring ============================== */
 function wire(){
   document.querySelectorAll("nav.tabs a").forEach(a =>
@@ -3262,18 +3320,58 @@ function wire(){
         ? "Save cancelled." : "Could not save the file. Copy the text instead.";
     }
   });
-  $("#importBtn").addEventListener("click", () => {
+  $("#importBtn").addEventListener("click", () => loadLibraryText($("#jsonBox").value, "That text"));
+
+  /* ---- drop a saved library file in, or pick one ---- */
+  const dz = $("#dropZone");
+  let pending = null;                       // the file chosen but not loaded yet
+
+  function offerFile(file){
+    if (!file) return;
+    pending = file;
+    $("#dropName").textContent = file.name;
+    $("#dropName").hidden = false;
+    $("#loadFileBtn").hidden = false;
+    $("#dataMsg").textContent = "";
+  }
+  function clearFile(){
+    pending = null;
+    $("#dropName").hidden = true;
+    $("#loadFileBtn").hidden = true;
+    $("#libFile").value = "";               // so the same file can be picked again
+  }
+
+  $("#pickFileBtn").addEventListener("click", () => $("#libFile").click());
+  $("#libFile").addEventListener("change", e => offerFile(e.target.files[0]));
+
+  ["dragenter","dragover"].forEach(t => dz.addEventListener(t, e => {
+    e.preventDefault(); dz.classList.add("over");
+  }));
+  ["dragleave","dragend"].forEach(t => dz.addEventListener(t, e => {
+    if (t === "dragleave" && dz.contains(e.relatedTarget)) return;
+    dz.classList.remove("over");
+  }));
+  dz.addEventListener("drop", e => {
+    e.preventDefault();
+    dz.classList.remove("over");
+    offerFile(e.dataTransfer.files && e.dataTransfer.files[0]);
+  });
+  /* a file dropped anywhere else must not navigate away from the app */
+  ["dragover","drop"].forEach(t => addEventListener(t, e => {
+    if (!dz.contains(e.target)) e.preventDefault();
+  }));
+
+  $("#loadFileBtn").addEventListener("click", async () => {
+    if (!pending) return;
+    const name = pending.name;
     try {
-      const d = JSON.parse($("#jsonBox").value);
-      if (!Array.isArray(d.parts) || !Array.isArray(d.protocols)) throw new Error("needs parts and protocols");
-      adopt(d);
-      save(); renderReaction(); renderLib(); renderProtocols();
-      $("#dataMsg").textContent = "Loaded " + S.parts.length + " parts, " +
-        S.protocols.length + " protocols and " + S.assemblies.length + " assemblies.";
-    } catch (e) {
-      $("#dataMsg").textContent = "That text is not a library export: " + e.message;
+      const txt = await pending.text();
+      if (loadLibraryText(txt, name)) clearFile();
+    } catch (err) {
+      $("#dataMsg").textContent = "Could not read " + name + ".";
     }
   });
+
   $("#restoreProtoBtn").addEventListener("click", restoreAndReport);
   $("#resetBtn").addEventListener("click", () => {
     S = defaultState(); save(); renderReaction(); renderLib(); renderProtocols();
